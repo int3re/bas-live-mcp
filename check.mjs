@@ -110,7 +110,15 @@ try {
     // The full status includes the user's project path and editor state.
     try {
       const status = await call('bas_status');
+      if (status.blocked) {
+        console.error('BAS ожидает решения пользователя.',status.dialog.message);
+        if (status.dialog.buttons.length) console.error(status.dialog.buttons.join(' / '));
+        console.error(status.next);
+        process.exitCode = 2;
+        return;
+      }
       if (status.connected !== true) throw Error();
+      if (status.dialogCheck!=='clear') console.warn('Окна BAS проверить не удалось.',status.dialogCheck);
       console.log('Редактор BAS подключён, режим «Запись» доступен.');
     } catch {
       console.error('bas_status недоступен. Для проверки редактора включите «Запись» в одном окне BAS.');

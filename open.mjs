@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { once } from 'node:events';
-import { connect, runtime } from './connection.mjs';
+import { runtime } from './connection.mjs';
+import {recordConnection,editorGate,blockedStatus} from './bas-dialog.mjs';
 
 const home = fileURLToPath(new URL('.',import.meta.url));
 const same = (a,b) => resolve(a).toLowerCase() === resolve(b).toLowerCase();
@@ -32,10 +33,24 @@ async function selectProject(dir, file) {
   return path;
 }
 
-async function current() {
+export async function current(options) {
   let c;
-  try { c=await connect(); return await c.request('status'); }
-  catch(e) { if (!e.message.startsWith('Нет соединения с редактором BAS')) throw e; }
+  try {
+    const {client,gate}=await recordConnection(options);
+    c=client;
+    if (gate.blocked) return blockedStatus(gate);
+    if (!client && gate.dialogCheck==='ambiguous') throw Error('Несколько окон BAS. Запуск отменён. Сверьте bas_status.');
+    const status=await c.request('status',{},3000);
+    const after=await editorGate(options);
+    return after.blocked?blockedStatus(after,{connected:true}):{...status,...after,editorReady:true};
+  }
+  catch(e) {
+    if (c) {
+      const after=await editorGate(options);
+      if (after.blocked) return blockedStatus(after,{connected:true});
+    }
+    if (!e.message.startsWith('Нет соединения с редактором BAS')) throw e;
+  }
   finally { c?.close(); }
 }
 
@@ -45,7 +60,8 @@ export async function openProject(file) {
   const lock = await open(lockPath,'wx').catch(() => { throw Error('BAS уже запускается. Проверьте bas_status.'); });
   try {
     const project = await selectProject(dir,file);
-    const active = await current();
+    const active = await current({dir});
+    if (active?.blocked) return {...active,opened:false,launchRequested:false};
     if (active) {
       if (same(project,active.project)) return {...active,opened:false};
       throw Error('Уже открыт другой редактор. Сохраните изменения и завершите запись в BAS перед переключением.');
@@ -58,7 +74,8 @@ export async function openProject(file) {
     while (Date.now() < until) {
       await delay(500);
       let session;
-      try { session = await current(); } catch { continue; }
+      try { session = await current({dir,pid:child.pid}); } catch { continue; }
+      if (session?.blocked) return {...session,opened:false,launchRequested:true};
       if (!session || (session.busy && Date.now()+1500 < until)) continue;
       if (!same(project,session.project)) throw Error('Открыт другой проект. Сверьте bas_status.');
       return {...session,opened:true};
@@ -71,6 +88,10 @@ export async function openProject(file) {
 }
 
 if (process.argv[1] && same(process.argv[1],fileURLToPath(import.meta.url))) {
-  try { console.log(await openProject(process.argv[2])); }
+  try {
+    const result=await openProject(process.argv[2]);
+    console.log(result);
+    if (result.blocked) process.exitCode=2;
+  }
   catch(e) { console.error(e.message); process.exitCode = 1; }
 }
