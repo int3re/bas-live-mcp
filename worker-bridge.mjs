@@ -8,7 +8,7 @@ export function workerBridge(root,worker,thread,pid,lastId,runBlock,runNetwork) 
   GLOBAL.__basMcpChanged=function(){return false;};
   GLOBAL.__basMcpOriginal=function(id,k,fallback){return fallback();};
   if (!root) return;
-  var rev=0, plan=[], changed=0, active=0, phase='ready', fault=null;
+  var rev=0, plan=[], draftCount=0, changed=0, active=0, phase='ready', fault=null;
   var lastWritten=0, received=0, applied=[], pending=null, serial=0, force=true;
   var containers={};
   var dom=null,domSerial=0;
@@ -19,7 +19,7 @@ export function workerBridge(root,worker,thread,pid,lastId,runBlock,runNetwork) 
     if (!force && now-lastWritten<175) return;
     try {
       var data={worker:worker,thread:thread,pid:pid,time:now,serial:++serial,
-        phase:phase,blockId:active,received:rev,receivedAt:received,applied:applied,fault:fault};
+        phase:phase,blockId:active,received:rev,draftCount:draftCount,receivedAt:received,applied:applied,fault:fault};
       if (dom) {data.dom=dom.id;data.browserPid=dom.browserPid;}
       native('filesystem','writefile',JSON.stringify({path:path,value:JSON.stringify(data)+'\n',append:false,base64:false}));
       lastWritten=now;
@@ -38,6 +38,12 @@ export function workerBridge(root,worker,thread,pid,lastId,runBlock,runNetwork) 
         var msg=JSON.parse(raw);
         if (!msg || msg.format!==1 || msg.worker!==worker || msg.version!==rev+1 ||
             !Array.isArray(msg.ops) || msg.ops.length>524) throw Error();
+        // Layout records have no operation or callback and cannot be applied.
+        draftCount=0;
+        if (Array.isArray(msg.changes)) {
+          for (var k=0;k<msg.changes.length;k++) if (msg.changes[k].draft) draftCount++;
+          if (msg.changes.length>524 || msg.ops.length+draftCount !== msg.changes.length) throw Error();
+        }
         plan=msg.ops;
         rev=msg.version;
         received=clock();

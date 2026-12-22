@@ -209,7 +209,7 @@ register('bas_worker_prepare','Prepare a trusted local BAS source XML once for p
    localMail:z.boolean().default(false).describe('Include isolated localhost-only SMTP and IMAP actions for disposable test mailboxes. For legacy forms enable MailDeprecated and InMail in the project.'),
    preview:z.boolean().default(false).describe('Check the saved XML and count editable blocks without writing any files.')},
   {...modify,destructiveHint:false},(_,p)=>prepareWorker(p.project,p.library,p.preview,p.localMail,p.localClipboard));
-register('bas_worker_schema','Check the native catalog against BAS or a specific prepared project. Use view=catalog or query to browse every ID and its availability. declaredFields are reference only. For edits specify project and action or Agent alias, check ready and use only fields from the chosen template. moduleForms are shipped forms for additional modules. bodyOnly actions require a loop in allowedParents. Compatible variants in the main project work without a separate library.',
+register('bas_worker_schema','Check the native catalog against BAS or a specific prepared project. Use view=catalog or query to browse every ID and its availability. declaredFields are reference only. For edits specify project and action or Agent alias, check ready and use only fields from the chosen template. moduleForms are shipped forms for additional modules. bodyOnly actions require a loop in allowedParents. canDraft only allows layout edits, never execution. Compatible variants in the main project work without a separate library.',
   {project:workerProject.optional(),action:actionName.optional(),template,view:z.enum(['summary','catalog']).default('summary'),
     query:z.string().max(200).default(''),offset,limit:z.number().int().min(1).max(100).default(30)},readOnly,async (_,p)=>{
       const schema=await catalogSchema(p);
@@ -224,7 +224,9 @@ register('bas_worker_status','List independent executions in a project from bas_
 register('bas_worker_read','Read the native block tree for one exact worker, or the initial source tree before launch. Use id for supported controls. The view includes queued edits. Verify actual execution via status.applied. Inspect editable before update.',
   {project:workerProject,worker:execution.optional(),id:id.optional(),offset,limit:z.number().int().min(1).max(200).default(50)},
   readOnly,(_,p)=>workerRead(p));
-const workerEdit={mode:z.enum(['before','after','update','reset']),id,action:actionName.optional(),template,
+const workerEdit={draft:z.strictObject({color:z.enum(['','1','2','3','4','5']).optional(),favorite:z.boolean().optional()}).optional()
+   .describe('Layout only. Insert an inert native section with draft:{} and comment. Cannot take fields or execute. Update color, favorite or comment by ID.'),
+   mode:z.enum(['before','after','update','reset']),id,action:actionName.optional(),template,
    fields:z.record(z.string().min(1).max(128),z.union([atom,constructorValue])).optional(),
    body:z.array(z.strictObject({action:actionName,fields:z.record(z.string().min(1).max(128),z.union([atom,constructorValue])).optional()}))
      .min(1).max(32).optional().describe('For templates with bodyRequired only. Use synchronous bodyActions. Update replaces the entire child list.'),

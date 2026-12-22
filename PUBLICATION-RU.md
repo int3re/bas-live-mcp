@@ -5,7 +5,7 @@
 ## Что включить
 
 - Исходники `*.mjs`, `Open-Bas.cmd`, `test/`, `package.json`, `package-lock.json` и `.gitignore`.
-- `README.md`, `SETUP-RU.md`, `PUBLICATION-RU.md` и пример `mcp.json` без локальных настроек.
+- `README.md`, `assets/bas-live-mcp.png`, `CLIENTS-RU.md`, `SETUP-RU.md`, `PUBLICATION-RU.md` и пример `mcp.json` без локальных настроек.
 - Для каталога нужны `catalog/actions.json`, `catalog/ru.json` и `catalog/native-31.3.4-524.txt`. Отдельно проверьте `catalog/index.html`, `catalog/worker-coverage.md` и отчёт `evidence/verification.md`.
 - Из XML допускаются только исходные учебные примеры `examples/BAS-MCP-Demo.xml` и `examples/Worker-Library.xml`. Сверьте их с чистыми версиями, особенно после сохранения проекта в редакторе.
 

@@ -328,6 +328,17 @@ export async function reviewedForms(root) {
       const code=render(action,fields,source);
       result.push({action,module,fields:structuredClone(fields),code,requiresModule:true,localMail:true,
         trustedCall:module==='InMail' || module==='MailDeprecated'});
+    } else if(module==='IdleEmulation') {
+      // Only clear local settings or switch tracing. Neither action starts input.
+      if(action==='IdleEmulationResetGeneralSettings') {
+        result.push({action,module,requiresModule:true,fields:[],
+          code:source+'\nif(_Idle._general.time !== 0) throw Error("Idle settings not reset");'});
+      } else if(action==='IdleEmulationSetDebug') {
+        const enable={...str('enable','false',['false','true']),literalText:true};
+        const code=source.replace('<%= enable %>','{{enable}}')+
+          '\nif(_Idle._debug !== ({{enable}}==="true")) throw Error("Debug update failed");';
+        result.push({action,module,requiresModule:true,fields:[enable],code});
+      }
     } else if(module==='Clipboard') {
       result.push(clipboardForm(action));
     } else if(module==='AI') {

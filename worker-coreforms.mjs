@@ -5,8 +5,10 @@ import {createHash} from 'node:crypto';
 import {lstat,readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {rememberCacheRule} from './worker-browserforms.mjs';
+import {ruleForm,ruleDigests} from './worker-localrules.mjs';
 
 const approved={
+  ...ruleDigests,
   httpclientclearheader:'vVY2RPyjAoAs6VqXXgdclw_9m45R7iXvjBzErEhn5NA',
   httpclientsetheader:'6hLw7UgiY5O0XXA6CpDROkrVqg74mad5RLZMXBq-bAw',
   notification:'XPSN3M1BpjLxO2sR7dnCMRvNFgHCDgCL45l0Rr2TU9w',
@@ -174,6 +176,10 @@ export async function coreForms(root) {
     const source=templates.get(action+'_code')?.split('\n').map(line=>line.trim()).join('\n');
     const template=templates.get(action);
     if (!source || !template || createHash('sha256').update(source).digest('base64url')!==digest) continue;
+    if (Object.hasOwn(ruleDigests,action)) {
+      forms.push(ruleForm(action));
+      continue;
+    }
     const fields=controls(action,template);
     if (!fields) continue;
     const code=render(action,source,fields);

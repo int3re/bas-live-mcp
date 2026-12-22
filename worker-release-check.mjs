@@ -13,6 +13,7 @@ import {samplePem} from './test/worker-public-key.mjs';
 import {compileWorkerBlock} from './worker-forms.mjs';
 import {demoFunctions} from './worker-functionforms.mjs';
 import {taskActions} from './worker-tasks.mjs';
+import {ruleSite} from './worker-localrules.mjs';
 import {withDemoDatabase} from './worker-databaseforms.mjs';
 import {exportWorkerXml,parseWorkerXml} from './worker-xml.mjs';
 
@@ -243,6 +244,49 @@ async function edit(call,project,w,withSql,stress,withFtp,site,mail) {
 // Test plan transport and XML round trips for every available form. The
 // before-101 boundary has already passed in this one-shot demo. These example
 // edits must never run. Use the subsequent real call to confirm delivery.
+// Exercise a full-size, non-executing layout independently from the typed plan.
+async function layoutPlan(call,project,w) {
+  const ids=(await readFile(new URL('./catalog/native-31.3.4-524.txt',import.meta.url),'utf8')).trim().split(/\r?\n/);
+  assert.equal(new Set(ids).size,524);
+  const t=w.thread,bound={project,worker:w.worker};
+  const added=await call('bas_worker_batch',{...bound,revision:w.revision,
+    edits:ids.map(action=>({action,mode:'before',id:100,draft:{}}))});
+  const draft={color:String(t),favorite:t===1};
+  const updated=await call('bas_worker_batch',{...bound,revision:added.revision,
+    edits:added.ids.map((id,i)=>({mode:'update',id,draft,comment:'Layout '+t+' '+i}))});
+  assert.deepEqual(updated.ids,added.ids);
+  assert.equal(updated.draftCount,524);
+  console.log('Full layout',w.pid,t,added.ids.length,'inserted and updated');
+  return async()=>{
+    const end=Date.now()+60000;
+    let state;
+    do {
+      [state]=(await call('bas_worker_status',{...bound,waitMs:500})).workers;
+      assert.equal(state.fault,null);
+      assert.equal(state.revision,updated.revision);
+      if(!state.pending) break;
+    } while(state.active && Date.now()<end);
+    assert.equal(state.pending,false);
+    assert.equal(state.draftCount,524);
+    assert.deepEqual(state.applied,[]);
+    const output=await call('bas_worker_export',{...bound,revision:updated.revision});
+    assert.equal(output.draftCount,524);
+    const rows=parseWorkerXml(await readFile(output.project,'utf8')).filter(row=>added.ids.includes(row.id));
+    assert.deepEqual(rows.map(row=>row.action),ids);
+    assert.deepEqual(rows.map(row=>row.id),added.ids);
+    for(const [i,row] of rows.entries()) {
+      assert.equal(row.metadata.e,true);
+      assert.equal(row.metadata.c,draft.color);
+      assert.equal(!!row.metadata.fav,draft.favorite);
+      assert.equal(row.comment,'Layout '+t+' '+i);
+      assert.equal(row.code,'');
+      assert.deepEqual(row.dat.d,[]);
+    }
+    console.log('Verified 524 non-executable layout entries in',basename(output.project));
+    return output.project;
+  };
+}
+
 async function catalogPlan(call,project,w) {
   const {examplesForCatalog,changedExample}=await import('./test/worker-examples.mjs');
   const demo=await readFile(new URL('./examples/BAS-MCP-Demo.xml',import.meta.url),'utf8');
@@ -252,9 +296,15 @@ async function catalogPlan(call,project,w) {
   const items=examples.filter(x=>ordinary.includes(x.action));
   assert.deepEqual(new Set(items.map(x=>x.action)),new Set(ordinary));
   const t=w.thread,bound={project,worker:w.worker};
+  const baseline=(await readFile(new URL('./catalog/native-31.3.4-524.txt',import.meta.url),'utf8')).trim().split(/\r?\n/);
+  const supported=new Set([...schema.actions,...schema.bodyOnly]);
+  const drafts=baseline.filter(action=>!supported.has(action));
+  assert.equal(schema.drafts.count,524);
   const inserted=await call('bas_worker_batch',{...bound,revision:w.revision,
-    edits:items.map(x=>({...x,mode:'before',id:101}))});
-  assert.equal(inserted.changes,items.length);
+    edits:[...items.map(x=>({...x,mode:'before',id:101})),
+      ...drafts.map(action=>({action,mode:'before',id:101,draft:{},comment:'Pending'}))]});
+  assert.equal(inserted.changes,items.length+drafts.length);
+  assert.equal(inserted.draftCount,drafts.length);
   const fn=t===1?'BasDemoOne':'BasDemoTwo',comment='batch '+t;
   const next=items.map(item=>changedExample(item,templates,t));
   const edits=items.map(({action},i)=>({
@@ -264,11 +314,19 @@ async function catalogPlan(call,project,w) {
       {action:'label',fields:{Label:'end'}},{action:'continue'}
     ]}:{})
   }));
+  const layout=drafts.map((action,i)=>({action,id:inserted.ids[items.length+i],comment:'Layout '+t,
+    draft:{color:String(t),favorite:t===1}}));
+  edits.push(...layout.map(entry=>({...entry,mode:'update'})));
   edits.push({mode:'update',id:100,fields:{SetVariableValue:101*t}},
     {mode:'update',id:210+t,fields:{ReturnValue:t*111}},
     {mode:'before',id:102,action:'executefunction',fields:{FunctionName:t===1?'BasDemoTwo':'BasDemoOne',Save:'CALL_VALUE'}});
   const updated=await call('bas_worker_batch',{...bound,revision:inserted.revision,edits});
-  assert.deepEqual(updated.ids.slice(0,items.length),inserted.ids);
+  assert.deepEqual(updated.ids.slice(0,inserted.ids.length),inserted.ids);
+  for(const sample of [layout[0],layout.at(-1)].filter(Boolean)) {
+    const read=await call('bas_worker_read',{...bound,id:sample.id});
+    assert.equal(read.action.executable,false);
+    assert.deepEqual(read.action.draft,sample.draft);
+  }
   const ids=updated.ids.slice(-3);
   const final=await call('bas_worker_action',{...bound,revision:updated.revision,
     mode:'update',id:ids[2],fields:{FunctionName:fn}});
@@ -278,7 +336,7 @@ async function catalogPlan(call,project,w) {
   console.log('Changed native fields in',next.filter(n=>n.changed).length,'types, thread',t);
   return {...bound,pid:w.pid,revision:final.revision,ids,t,fn,versions:[updated.version,updated.version,final.version],
     expected:next.map(n=>n.dat),
-    staged:inserted.ids.map((id,i)=>({id,action:items[i].action,comment}))};
+    layout,staged:items.map(({action},i)=>({id:inserted.ids[i],action,comment}))};
 }
 async function fixturePlan(call,project,w,mode,site) {
   const ai=mode==='ai',regions=mode==='regions',tasks=mode==='tasks';
@@ -286,7 +344,17 @@ async function fixturePlan(call,project,w,mode,site) {
   const uid='[[MAIL_FIRST_UID]]',subject='Worker'+t;
   const address=t===1?'8.8.8.8':'1.1.1.1';
   const other=t===1?'BasDemoTwo':'BasDemoOne';
-  const items=tasks?[
+  const rules=mode==='rules';
+  const items=rules?[
+    ['executefunction',{FunctionName:fn,Save:'CALL_VALUE'}],['reset',{}],
+    ['IdleEmulationResetGeneralSettings',{}],
+    ['IdleEmulationSetDebug',{enable:t===1?'false':'true'},{enable:t===1?'true':'false'}],
+    ['redirectrequests',{},{newValue:ruleSite+'page/worker-'+t}],
+    ['replacerequestcontent',{},{newValue:'input-'+t}],
+    ['replaceresponsecontent',{},{newValue:'output-'+t}],
+    ['load',{LoadUrl:ruleSite+'start'}],['sleep',{sleepfromto:1600}],
+    ['javascript',{Value:'document.title',Save:'PAGE_TITLE'}]
+  ]:tasks?[
     ['executefunction',{FunctionName:fn,Save:'CALL_VALUE'}],
     ['asyncfunction_call',{FunctionName:other},{FunctionName:fn}],
     ['asyncfunction_wait',{ThreadId:'[[TASK_ID]]'}],
@@ -342,9 +410,9 @@ async function fixturePlan(call,project,w,mode,site) {
     for(const [k,v] of Object.entries(fields)) assert.equal(String(value(read,k)),String(v),action);
     changed.push({id,action,fields});
   }
-  assert.equal(changed.length,tasks || regions?4:ai?2:6);
+  assert.equal(changed.length,rules || tasks || regions?4:ai?2:6);
   console.log(mode,w.pid,t,'inserted and updated',changed.map(x=>x.action));
-  return {...bound,pid:w.pid,t,fn,revision,ids,versions,types:edits.map(e=>e.action||e.mode),changed,ai,regions,tasks};
+  return {...bound,pid:w.pid,t,fn,revision,ids,versions,types:edits.map(e=>e.action||e.mode),changed,ai,regions,tasks,rules};
 }
 
 async function resourcePlan(call,project,w) {
@@ -482,6 +550,8 @@ async function confirm(call,folder,plan,engine) {
             assert.equal(r.STOPPED_OK,false);
             assert.notEqual(r.TASK_ID,r.SLOW_ID);
             assert.deepEqual(r.TASK_LIST,[r.TASK_ID,r.SLOW_ID]);
+          } else if (plan.rules) {
+            assert.equal(r.PAGE_TITLE,'worker-'+t+' input-'+t+' output-'+t);
           } else if (plan.regions) {
             assert.equal(r.PAGE_TITLE,'Region '+t);
             assert.ok(r.MARKS);
@@ -543,9 +613,23 @@ async function confirm(call,folder,plan,engine) {
   }
   const output=await call('bas_worker_export',{project,worker,revision});
   const rows=parseWorkerXml(await readFile(output.project,'utf8'));
-  assert.equal(output.changes,ids.length+(plan.staged?.length || 0));
+  assert.equal(output.changes,ids.length+(plan.staged?.length || 0)+(plan.layout?.length || 0));
   if(plan.staged) {
-    const staged=rows.filter(r=>!r.parentId && r.id!==101 && r.at<rows.find(b=>b.id===101).at);
+    const {workers:[status]}=await call('bas_worker_status',{project,worker});
+    assert.equal(status.draftCount,plan.layout.length);
+    assert.equal(output.draftCount,plan.layout.length);
+    const all=rows.filter(r=>!r.parentId && r.id!==101 && r.at<rows.find(b=>b.id===101).at);
+    const staged=all.slice(0,plan.staged.length);
+    const layout=all.slice(plan.staged.length);
+    assert.deepEqual(layout.map(r=>({action:r.action,id:r.id,comment:r.comment,
+      draft:{color:r.metadata.c,favorite:!!r.metadata.fav}})),plan.layout);
+    for(const row of layout) {
+      assert.equal(row.metadata.e,true);
+      assert.equal(row.code,'');
+      assert.deepEqual(row.dat.d,[]);
+      assert.ok(!status.applied.some(x=>x.id===row.id));
+    }
+    console.log('Verified layout only',t,layout.length,'distinct drafts without executable payloads');
     assert.deepEqual(staged.map(({id,action,comment})=>({id,action,comment})),plan.staged);
     for (const [i,row] of staged.entries()) {
       assert.deepEqual(row.dat.d,plan.expected[i].d,row.action+' fields');
@@ -645,7 +729,17 @@ async function verify(file,withSql,catalog,withFtp,site,mail=false,cache=false,e
     const [a,b]=await wait(call,project);
     const engine=await checkDemoEngine(dist,copy,a.pid);
     console.log('Launcher log matches PID',a.pid,'project SHA-256',hash(copy));
-    const apply=['ai','legacy','regions','tasks'].includes(ending)?(client,path,w)=>fixturePlan(client,path,w,ending,site):
+    if(ending==='layout') {
+      const first=await layoutPlan(call,project,a);
+      assert.equal((await second('bas_worker_read',{project,worker:b.worker,id:100})).revision,b.revision);
+      const other=await layoutPlan(second,project,b);
+      await assert.rejects(second('bas_worker_action',{project,worker:b.worker,revision:a.revision,
+        mode:'before',id:100,draft:{},action:'log'}),/Версия потока/);
+      const paths=await Promise.all([first(),other()]);
+      assert.notEqual(paths[0],paths[1]);
+      return;
+    }
+    const apply=['ai','legacy','regions','tasks','rules'].includes(ending)?(client,path,w)=>fixturePlan(client,path,w,ending,site):
       ending==='resources'?resourcePlan:ending?endingPlan:catalog?catalogPlan:cache?cachePlan:edit;
     const first=await apply(call,project,a,withSql,stress,withFtp,site,mail,metrics);
     const untouched=await second('bas_worker_read',{project,worker:b.worker,id:100});
@@ -672,8 +766,40 @@ async function verify(file,withSql,catalog,withFtp,site,mail=false,cache=false,e
   }));
   assert.equal(hash(await readFile(project)),hash(copy));
   assert.equal(await readFile(input,'utf8'),expected);
-  if (!site) console.log('PASS. Same process, independent changes, stale revision rejected, two reports and native exports.');
+  if (ending==='layout') console.log('PASS. Two plans received. Layout only, no action executed.');
+  else if (!site) console.log('PASS. Same process, independent changes, stale revision rejected, two reports and native exports.');
 }
+async function verifyRules(file) {
+  const seen=[];
+  const server=createServer(async (req,res)=>{
+    res.setHeader('Cache-Control','no-store');
+    const page=/^\/bas-mcp\/page\/(worker-[12])$/.exec(req.url);
+    if(page) {
+      seen.push(page[1]);
+      res.setHeader('Content-Type','text/html');
+      res.end('<!doctype html><title>wait</title><script>Promise.all(['+
+        'fetch("/bas-mcp/input",{method:"POST",body:"original"}),fetch("/bas-mcp/output")'+
+        ']).then(rs=>Promise.all(rs.map(r=>r.text()))).then(xs=>document.title="'+page[1]+' "+xs.join(" "))</script>');
+    } else if(req.url==='/bas-mcp/input' && req.method==='POST') {
+      let body='';
+      for await(const part of req) if(body.length<64) body+=part;
+      res.setHeader('Content-Type','text/plain');
+      if(!/^input-[12]$/.test(body)) return res.end('unexpected');
+      seen.push(body);
+      res.end(body);
+    } else if(req.url==='/bas-mcp/output') {
+      res.setHeader('Content-Type','text/plain');
+      res.end('original');
+    } else {res.writeHead(404);res.end();}
+  });
+  await new Promise((ok,fail)=>{server.once('error',fail);server.listen(Number(new URL(ruleSite).port),'127.0.0.1',ok);});
+  try {
+    await verify(file,false,false,false,ruleSite,false,false,'rules');
+    assert.deepEqual(seen.sort(),['input-1','input-2','worker-1','worker-2']);
+    console.log('PASS. Browser redirect, fixture request and response, two independent workers and exports.');
+  } finally {server.close();}
+}
+
 async function verifyRegions(file) {
   const seen=new Set();
   const server=createServer((req,res)=>{
@@ -849,6 +975,8 @@ else if(['prepare','pack'].includes(mode) && (!file || ['--stress','--ftp','--fu
   await prepare(!!file,mode==='pack',['--ftp','--full','--suite','--metrics'].includes(file),
     ['--full','--suite','--metrics'].includes(file),['--suite','--metrics'].includes(file),file==='--metrics');
 else if(file && mode==='verify-tasks') await verify(file,false,false,false,undefined,false,false,'tasks');
+else if(file && mode==='verify-layout') await verify(file,false,false,false,null,false,false,'layout');
+else if(file && mode==='verify-rules') await verifyRules(file);
 else if(file && mode==='verify-regions') await verifyRegions(file);
 else if(file && mode==='verify-ai') await verifyAi(file);
 else if(file && mode==='verify-legacy') await verify(file,false,false,false,undefined,false,false,'legacy');
@@ -861,5 +989,5 @@ else if(mode==='database' && !file) await databaseExample();
 else if(file && ['verify-ftp','verify-http'].includes(mode)) await verifyDownloads(file,mode==='verify-ftp');
 else if(file && ['verify','verify-functions','verify-catalog'].includes(mode))
   await verify(file,mode==='verify',mode==='verify-catalog',false);
-else throw Error('Use prepare or pack [--stress|--ftp|--full|--suite|--metrics|--results|--legacy|--tasks], database, verify, verify-end, verify-resources, verify-original, verify-cache, verify-mail, verify-legacy, verify-ai, verify-regions, verify-tasks, verify-http, verify-ftp, verify-catalog or verify-functions <prepared.xml>.');
+else throw Error('Use prepare or pack [--stress|--ftp|--full|--suite|--metrics|--results|--legacy|--tasks], database, verify, verify-end, verify-resources, verify-original, verify-cache, verify-mail, verify-legacy, verify-ai, verify-rules, verify-regions, verify-tasks, verify-http, verify-ftp, verify-layout, verify-catalog or verify-functions <prepared.xml>.');
 }

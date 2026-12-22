@@ -3,6 +3,7 @@ import {readFile,mkdir,writeFile,lstat,realpath} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {xmlFile,instrument,runtimeHome} from './runtime-project.mjs';
 import {workerBridge} from './worker-bridge.mjs';
+import {canDraft,draftSchema,readDraft} from './worker-drafts.mjs';
 import {workerInventory} from './worker-inventory.mjs';
 import {bodyActionsFor,loopExits} from './worker-controls.mjs';
 import {jumpFields} from './worker-jumps.mjs';
@@ -67,7 +68,7 @@ export async function catalogSchema({project,action,template,view='summary',quer
     const words=query.toLowerCase().split(/\s+/).filter(Boolean);
     const matches=all.map(id=>{
       const {fields:declaredFields=[],...info}=inventory.get(id) || {id,module:ids.modules[id],registered:false};
-      return {...info,status:status(id),ready:ready.has(id),moduleForm:optionalIds.has(id),declaredFields,
+      return {...info,canDraft:canDraft(id),status:status(id),ready:ready.has(id),moduleForm:optionalIds.has(id),declaredFields,
         ...(nested(id)?{allowedParents:parents.get(id)}:{})};
     }).filter(row=>{
       if (!words.length) return true;
@@ -82,7 +83,7 @@ export async function catalogSchema({project,action,template,view='summary',quer
     if (template) throw Error('Укажите action для выбора шаблона.');
     const groups={libraryRequired:[],moduleRequired:[],projectRequired:[],bodyOnly:[],unavailable:[]};
     for (const id of all) if (!ready.has(id)) groups[status(id)].push(id);
-    return {count:available.length,actions:available,catalogCount:all.length,...groups,moduleForms,
+    return {drafts:draftSchema,count:available.length,actions:available,catalogCount:all.length,...groups,moduleForms,
       maxChanges:project?meta.maxChanges:524,
       next:'Для поиска укажите view=catalog. Проверяйте action с project. Действия bodyOnly добавляйте через body цикла. Для projectRequired нужна совместимая функция или учебная таблица проекта. Для libraryRequired нужен образец в самом проекте или библиотеке. В moduleForms перечислены встроенные формы для дополнительных модулей.'};
   }
@@ -91,7 +92,7 @@ export async function catalogSchema({project,action,template,view='summary',quer
   const module=ids.modules[id];
   if (!ready.has(id)) {
     const row=(await workerInventory()).get(id);
-    return {action:id,module,ready:false,status:status(id),moduleForm:optionalIds.has(id),
+    return {action:id,module,canDraft:canDraft(id),ready:false,status:status(id),moduleForm:optionalIds.has(id),
       ...(taskActions.includes(id)?{next:'Нужны проверенные функции без параметров и штатный вызов _call(_on_start, null)! перед Main. Сохраните исходник в BAS и подготовьте новую копию.'}:{}),
       ...(module==='Clipboard' && optionalIds.has(id)?{
         next:'Только на отдельном тестовом рабочем столе. Для подготовки укажите localClipboard:true. Запись заменяет содержимое общего буфера Windows.'
@@ -110,11 +111,12 @@ export async function catalogSchema({project,action,template,view='summary',quer
     ...(t.fields.some(f=>f.acquireResource)?{acquireResource:true}:{}),
     sourceId:t.sourceId,container:!!t.container,bodyRequired:!!t.body,updateOnly:!!t.updateOnly,fieldIds:t.fields.map(f=>f.id)}));
   if (!template && !names.includes(id) && choices.length>1 && !choices.some(t=>t.key.startsWith('a')))
-    return {action:id,module,ready:true,status:'chooseTemplate',templates};
+    return {action:id,module,canDraft:canDraft(id),ready:true,status:'chooseTemplate',templates};
   const selected=getTemplate(meta,id,template);
-  return {action:id,module,ready:true,mode:'runtime',template:selected?.key,updateOnly:!!selected?.updateOnly,templates,
+  return {action:id,module,canDraft:canDraft(id),ready:true,mode:'runtime',template:selected?.key,updateOnly:!!selected?.updateOnly,templates,
     ...(selected?.taskDispatch?{scope:'Только проверенные функции без аргументов. Дочерние задачи выполняют исходную функцию и не наследуют план родителя. Остановить можно только свою активную задачу по ID.'}:{}),
     ...(selected?.localClipboard?{scope:'Общий буфер Windows. Запись заменяет его содержимое тестовой строкой. Чтение доступно один раз после записи в этом потоке при точном совпадении образца.'}:{}),
+    ...(selected?.localRule?{scope:'Одно срабатывание для точного URL локального стенда 127.0.0.1:18126. Поле newValue выбирает имя теста.'}:{}),
     ...(selected?.regional?{scope:id==='timezones_ip_info'?'Только локальная база BAS и IPv4 без порта.':'Только на тестовой странице http(s)://127.0.0.1/. Источник данных по IP — локальная база BAS.'}:{}),
     ...(id==='user_notification_web_interface_eval' && selected?.fields.some(f=>f.metricIndex)?{
       scope:'Только готовые метки производительности в веб-интерфейсе BAS. Для отображения метки нужен активный веб-интерфейс.'
@@ -134,7 +136,7 @@ export async function catalogSchema({project,action,template,view='summary',quer
 export function identify(rows) {
   const editable=[];
   for (const r of rows) {
-    if (!r.dat || r.container || !names.includes(r.action)) continue;
+    if (!r.dat || (r.metadata?.e && !r.code) || r.container || !names.includes(r.action)) continue;
     try {
       compile(r.action,{},r.dat);
       editable.push(r.id);
@@ -242,6 +244,10 @@ export async function context(project,withSource=true) {
   const source=await xmlFile(meta.source);
   if (sha(source.text)!==meta.input) throw Error('Исходный XML изменился после подготовки. Для этой сборки нужна исходная версия XML.');
   const rows=parseWorkerXml(source.text);
+  for (const row of rows) {
+    const draft=readDraft(row);
+    if (draft) row.draft=draft;
+  }
   const editable=new Set(meta.editable);
   return {...ctx,source,rows,editable,byId:new Map(rows.map(r=>[r.id,r]))};
 }

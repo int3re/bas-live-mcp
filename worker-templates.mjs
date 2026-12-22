@@ -12,6 +12,7 @@ import {coreForms} from './worker-coreforms.mjs';
 import {autoForms} from './worker-autoforms.mjs';
 import {selectorForms} from './worker-selectorforms.mjs';
 import {moreCore,allowedAttribute} from './worker-morecore.mjs';
+import {validateRule,ruleDigests} from './worker-localrules.mjs';
 import {browserActions} from './worker-browserforms.mjs';
 import {endMessage,matchEnding} from './worker-endforms.mjs';
 import {extraForms,validateWorkbook} from './worker-extraforms.mjs';
@@ -81,6 +82,7 @@ function fromInstalled(row,key) {
     ...(row.localClipboard?{localClipboard:true}:{}),
     ...(row.localAI?{localAI:true}:{}),
     ...(row.regional?{regional:true}:{}),
+    ...(row.localRule?{localRule:true}:{}),
     ...(row.taskDispatch?{taskDispatch:true}:{}),
     ...(row.body?{container:true,body:true}:{}),...(row.loopExits?{loopExits:true}:{}),
     ...(row.loopJumps?{loopJumps:true}:{}),dom:domActions.includes(row.action)};
@@ -210,11 +212,11 @@ function compatibleForm(installed,dat,code) {
   const moduleCall=installed && (browserActions.includes(installed.action) || localQueueActions.includes(installed.action) ||
     installed.fields.some(d=>d.acquireResource) || installed.action==='Checksum_RSAEncrypt' ||
     ['Excel','Archive','SQL','FTP','InMail','SmtpClient','MailDeprecated','AI'].includes(installed.module) ||
-    installed.localClipboard || installed.regional || installed.action==='user_notification_web_interface_eval' ||
+    installed.localRule || installed.module==='IdleEmulation' || installed.localClipboard || installed.regional || installed.action==='user_notification_web_interface_eval' ||
     ['get_system_path','template','user_notification_user_input','user_notification_manual_browser_control','timezones_set_timezone',...projectCalls].includes(installed.action));
   if (!installed || dat.f?.length || (dat.p && !installed.selectorId) ||
       (dat.uw==='1' && !installed.dom && !moduleCall) || ['ut','uto','um','ue','usp'].some(k=>dat[k]==='1')) return;
-  if (moduleCall && (installed.localFtp?!exactFtpControls(installed,dat):
+  if (moduleCall && !installed.localRule && (installed.localFtp?!exactFtpControls(installed,dat):
       installed.regional?!exactRegionControls(installed,dat):
       installed.localAI?!exactAiControls(installed,dat):
       installed.localMail?!exactMailControls(installed,dat):dat.d?.length!==installed.fields.length-(installed.selectorId?1:0))) return;
@@ -238,6 +240,10 @@ function compatibleForm(installed,dat,code) {
       // Reconstruct from the installed form, including its Sync setting and
       // guards. No line of the incoming project code becomes a callback.
       const expected=compileTemplate({...installed,fields});
+      if (installed.localRule) {
+        const fixed=controls=>controls.filter(d=>!fields.some(f=>f.id===d.id));
+        if (dat.d.length!==expected.dat.d.length || JSON.stringify(fixed(dat.d))!==JSON.stringify(fixed(expected.dat.d))) return;
+      }
       if (dat.uw!==expected.dat.uw || (normalize(expected.code)!==normalize(code) && !matchesNativeFunction(candidate,dat,code))) return;
       return candidate;
     }
@@ -281,7 +287,8 @@ export function projectTemplates(rows,prefix,ids,auto=[]) {
       if (matched) forms.push(matched);
       continue;
     }
-    const strictCall=browserActions.includes(action) || localQueueActions.includes(action) || action==='Checksum_RSAEncrypt' ||
+    const strictCall=Object.hasOwn(ruleDigests,action) || ['IdleEmulationResetGeneralSettings','IdleEmulationSetDebug'].includes(action) ||
+      browserActions.includes(action) || localQueueActions.includes(action) || action==='Checksum_RSAEncrypt' ||
       ['SQL','FTP','InMail','SmtpClient','MailDeprecated','Clipboard'].includes(ids.modules[action]) ||
       ['AiConfig','AiChat','user_notification_web_interface_eval',...regionalActions].includes(action) ||
       ['get_system_path','template','setheader','getallcache','getfromcache','reset','timezones_set_timezone','user_notification_user_input','user_notification_manual_browser_control',...projectCalls].includes(action) ||
@@ -377,6 +384,7 @@ export function compileTemplate(form,fields={},body) {
   validateMail(form,f,dat);
   validateAi(form,f,dat);
   validateRegion(form,f,dat);
+  validateRule(form,f,dat);
   validateClipboard(form,f);
   validateUtility(form,f);
   validateFunction(form,f,dat);

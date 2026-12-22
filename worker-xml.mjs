@@ -1,3 +1,4 @@
+import {nativeDraft,readDraft} from './worker-drafts.mjs';
 import {existingJumpNames,scopeLoopJumps} from './worker-jumps.mjs';
 // BAS 31.3.4 serializes one section_start/section_end pair per action.
 // Work on original offsets, never execute a project or rebuild an entire tree.
@@ -202,7 +203,7 @@ export function exportWorkerXml(originalText,changes) {
   const parsed=parse(originalText),{rows,ids,eol}=parsed,byId=new Map(rows.map(r=>[r.id,r]));
   if (reserved.test(parsed.script)) bad('для экспорта нужен исходный XML.');
   const patches=[],seen=new Set(),taken=existingJumpNames(parsed.script);
-  for (const {id,mode,anchor,dat,code,comment,container,head,children} of changes) {
+  for (const {id,mode,anchor,dat,code,comment,container,head,children,draft} of changes) {
     if (!validId(id) || seen.has(id)) bad('повторяющийся или неверный ID изменения.');
     seen.add(id);
     const update=mode==='update';
@@ -211,8 +212,13 @@ export function exportWorkerXml(originalText,changes) {
     if (!row || (update ? id!==row.id || !!row.container!==!!container || !row.dat : ids.has(id))) bad('неподходящая цель изменения.');
     if (container && (typeof head!=='string' || !Array.isArray(children) || !code.startsWith(head+'section_insert') ||
         structural.test(head) || /\/\*Dat:|\]\]>|\0/.test(head))) bad('неверный шаблон контейнера.');
-    if (!dat || typeof dat.s!=='string' || !dat.s || dat.s==='custom' || !Array.isArray(dat.d) ||
-        typeof code!=='string' || !code.trim() || (!container && (structural.test(code) || /\/\*Dat:/.test(code))) || /\]\]>|\0/.test(code) ||
+    if (draft) {
+      const expected=nativeDraft(dat?.s,draft);
+      if ((update && (!readDraft(row) || row.action!==dat.s)) || container || code!=='' || JSON.stringify(dat)!==JSON.stringify(expected.dat))
+        bad('Макет должен быть пустой секцией без кода.');
+    }
+    if (!dat || typeof dat.s!=='string' || !dat.s || (!draft && dat.s==='custom') || !Array.isArray(dat.d) ||
+        typeof code!=='string' || (!draft && !code.trim()) || (!container && (structural.test(code) || /\/\*Dat:/.test(code))) || /\]\]>|\0/.test(code) ||
         reserved.test(code) || (comment!==undefined && (typeof comment!=='string' || comment.includes('\0'))))
       bad('недопустимый формат нативного действия.');
     const {indent}=row,line=eol+indent;
@@ -231,14 +237,21 @@ export function exportWorkerXml(originalText,changes) {
         });
       if (copies.size) bad('нет дочернего блока в шаблоне.');
     }
-    const body=tag+line+content.trim().split(/\r\n?|\n/).join(line);
+    const body=draft?tag:tag+line+content.trim().split(/\r\n?|\n/).join(line);
     const fields=update?{...row.metadata}:{};
+    if (draft) {
+      fields.e=true;
+      if (draft.color) fields.c=draft.color;
+      else delete fields.c;
+      if (draft.favorite) fields.fav=true;
+      else delete fields.fav;
+    }
     if (comment!==undefined) {
       if (comment) fields.n=comment;
       else delete fields.n;
     }
     if (update) {
-      if (comment!==undefined) patches.push({start:row.labelAt,end:row.labelEnd,value:encodeLabel(fields)});
+      if (draft || comment!==undefined) patches.push({start:row.labelAt,end:row.labelEnd,value:encodeLabel(fields)});
       const end=container ? parsed.script.indexOf('section_insert',row.bodyAt) : row.close;
       if (end<row.bodyAt || end>row.close) bad('неверный заголовок контейнера.');
       patches.push({start:row.headerEnd,end,value:line+body+eol+(container ? indent : '')});

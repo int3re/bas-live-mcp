@@ -89,6 +89,63 @@ function simulate(root,project,thread,serial) {
   return {ref,read,target,edit,boundary,logs,GLOBAL,requests,timers,results};
 }
 
+windowsTest('layout edits cover 524 exact catalog IDs, never become executable, and keep revisions isolated',async t=>{
+  const {start,root,project}=await fixture(t);
+  const a=start(1),b=start(2);
+  const original=await b.read();
+  const ids=(await readFile(new URL('../catalog/native-31.3.4-524.txt',import.meta.url),'utf8')).trim().split(/\r?\n/);
+  const schema=await catalogSchema({project});
+  assert.equal(schema.drafts.count,524);
+  assert.equal(schema.drafts.executable,false);
+  const insertion={mode:'before',id:100,draft:{color:'1'}};
+  const rev=(await a.read()).revision;
+  for(const bad of [{action:'invented'},{action:'custom',fields:{Code:'42'}},{action:'log',draft:{color:'9'}},
+    {action:'log',template:'p100'},{action:'log',body:[]},{action:'log',draft:{favorite:'yes'}}])
+    await assert.rejects(workerAction({...a.target(rev),...insertion,...bad}));
+  const inserted=await workerBatch({...a.target(rev),edits:ids.map(action=>({...insertion,action}))});
+  assert.equal(inserted.draftCount,524);
+  assert.equal(new Set(inserted.ids).size,524);
+  const edit={mode:'update',id:inserted.ids[0]};
+  await assert.rejects(workerAction({...a.target(inserted.revision),...edit,fields:{}}));
+  await assert.rejects(workerAction({...a.target(inserted.revision),...edit,action:ids[1]}));
+  const changed=await workerBatch({...a.target(inserted.revision),edits:inserted.ids.map((id,i)=>({
+    mode:'update',id,draft:{favorite:true},comment:'draft '+i
+  }))});
+  assert.deepEqual(changed.ids,inserted.ids);
+  const plan=JSON.parse(await readFile(join(root,'plan-'+a.ref.worker+'-2.json'),'utf8'));
+  assert.deepEqual(plan.ops,[]);
+  a.boundary(100);
+  const read=await a.read(inserted.ids[0]);
+  assert.equal(read.received,2);
+  assert.equal(read.draftCount,524);
+  assert.deepEqual(read.applied,[]);
+  assert.equal(read.action.executable,false);
+  assert.deepEqual(read.action.draft,{color:'1',favorite:true});
+  assert.equal((await b.read()).revision,original.revision);
+  await assert.rejects(b.read(inserted.ids[0]));
+  const result=await exportWorker(a.target(changed.revision));
+  const rows=parseWorkerXml(await readFile(result.project,'utf8')).slice(0,524);
+  assert.deepEqual(rows.map(row=>row.action),ids);
+  for(const [i,row] of rows.entries()) {
+    assert.equal(row.code,'');
+    assert.deepEqual(row.metadata,{e:true,c:'1',fav:true,n:'draft '+i});
+    assert.deepEqual(row.dat.d,[]);
+  }
+  const reopened=await fixture(t,await readFile(result.project,'utf8'));
+  const client=reopened.start(1);
+  const old=await client.read(edit.id);
+  assert.equal(old.action.executable,false);
+  assert.equal(old.action.editable,true);
+  const updated=await workerAction({...client.target(old.revision),...edit,draft:{color:'',favorite:false},comment:'New'});
+  const roundtrip=await exportWorker(client.target(updated.revision));
+  const first=parseWorkerXml(await readFile(roundtrip.project,'utf8')).find(row=>row.id===edit.id);
+  assert.deepEqual(first.metadata,{e:true,n:'New'});
+  assert.equal(first.code,'');
+  const reset=await workerAction({...a.target(changed.revision),id:edit.id,mode:'reset'});
+  assert.equal(reset.draftCount,523);
+  await assert.rejects(a.read(edit.id));
+});
+
 windowsTest('thread results are last, unique, editable before dispatch and local to the worker',async t=>{
   const {start,project}=await fixture(t);
   const [a,b]=[start(1),start(2)];

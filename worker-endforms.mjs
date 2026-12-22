@@ -48,11 +48,11 @@ export function matchEnding(form,row) {
 }
 
 export function checkEndPlacement(ctx,changes) {
-  const ends=changes.filter(c=>c.op.action==='__end');
+  const ends=changes.filter(c=>c.op?.action==='__end');
   if (!ends.length) return;
   const last=ctx.rows.filter(r=>!r.parentId && !r.functionId).at(-1);
   const end=ends[0];
-  const tail=changes.filter(c=>c.anchor===end.anchor && c.mode==='after');
+  const tail=changes.filter(c=>!c.draft && c.anchor===end.anchor && c.mode==='after');
   if (ends.length!==1 || !last || ['success','fail','die','return'].includes(last.action) ||
       end.mode!=='after' || end.anchor!==last.id || tail.at(-1)!==end)
     throw Error('Разрешён один итог потока после последнего блока Main. После него нельзя добавлять действия.');

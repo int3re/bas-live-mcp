@@ -64,7 +64,8 @@ test('all core templates compile into native export data and a source-free worke
     const input=Object.fromEntries(fields.filter(f=>f.required && !f.data).map(f=>[f.id,'fixture']));
     const {dat,op,code}=compileTemplate(form,input);
     assert.equal(dat.s,action);
-    assert.deepEqual(dat.d.map(f=>f.id),keys(action));
+    const fixed=form.localRule?['urlFilters',...(action==='redirectrequests'?[]:['contentFilters']),'replaceMode','methods','limit']:[];
+    assert.deepEqual(dat.d.map(f=>f.id),[...keys(action),...fixed]);
     assert.deepEqual(Object.keys(op.f),keys(action));
     assert.equal(op.key,form.key);
     assert.equal(Object.hasOwn(op,'code'),false);

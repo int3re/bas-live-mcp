@@ -58,13 +58,14 @@ try {
     console.log('Нужен образец в проекте —', coverage.libraryRequired.length,
       'модуль и образец —', coverage.moduleRequired.length-withModule.size, 'недоступно —', coverage.unavailable.length);
     console.log('Вложенные действия циклов —',coverage.bodyOnly.join(', ') || 'нет');
-    const ids=new Set();
+    const ids=new Set(),draftIds=new Set();
     let offset=0;
     do {
       const page=await call('bas_worker_schema',{view:'catalog',offset,limit:50});
       for (const row of page.rows) {
         if (ids.has(row.id) || row.ready!==coverage.actions.includes(row.id) || !Array.isArray(row.declaredFields)) throw Error();
         ids.add(row.id);
+        if (row.canDraft) draftIds.add(row.id);
       }
       offset=page.nextOffset;
     } while (offset!==null);
@@ -72,6 +73,9 @@ try {
     console.log('Каталог потоков —',ids.size,'уникальных действий. Встроенных форм для дополнительных модулей —',coverage.moduleForms.length);
     const baseline=new Set((await readFile(new URL('./catalog/native-31.3.4-524.txt',import.meta.url),'utf8')).trim().split(/\r?\n/));
     if (baseline.size!==524) throw Error('Изменился исходный список BAS 31.3.4.');
+    if(coverage.drafts?.count!==baseline.size || coverage.drafts.executable!==false ||
+       [...ids].some(id=>draftIds.has(id)!==baseline.has(id))) throw Error('Проверьте доступность и тип макетов.');
+    console.log('Макеты без исполняемого кода —',draftIds.size,'из',baseline.size);
     const matching=group=>group.filter(id=>baseline.has(id)).length;
     const covered=[...coverage.actions,...coverage.moduleForms,...coverage.projectRequired,...coverage.bodyOnly];
     if (new Set(covered).size!==covered.length) throw Error('Повторяющийся тип действия в отчёте.');

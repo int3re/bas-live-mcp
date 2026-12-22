@@ -6,6 +6,7 @@ import {context,getTemplate,compile,visible,workerSchema,features} from './worke
 import {resolveNativeName} from './native-aliases.mjs';
 import {compileTemplate,projectCalls} from './worker-templates.mjs';
 import {exportWorkerXml,parseWorkerXml} from './worker-xml.mjs';
+import {nativeDraft} from './worker-drafts.mjs';
 import {checkEndPlacement} from './worker-endforms.mjs';
 
 export const workerPattern=/^[1-9]\d{0,9}-\d{1,10}-\d{13}-\d{1,10}$/;
@@ -42,6 +43,7 @@ async function statusRow(root,worker,rev,superseded) {
   return {worker,pid:s.pid,thread:s.thread,revision:version(worker,latest),queued:latest,
     received:s.received,receivedAt:s.receivedAt,phase:s.phase,blockId:s.blockId,lastSeen:s.time,
     active:s.phase!=='complete' && !superseded?.has(worker) && alive(s.pid),pending:latest>s.received,
+    ...(Number.isInteger(s.draftCount)?{draftCount:s.draftCount}:{}),
     applied:s.applied.slice(-32).map(({id,anchor,version,time})=>({id,anchor,version,time})),
     fault:s.fault ? {kind:['plan','dom'].includes(s.fault.kind)?s.fault.kind:'block',id:s.fault.id,version:s.fault.version} : null};
 }
@@ -115,9 +117,15 @@ async function snapshot(ctx,worker,revision) {
     const update=c.mode==='update';
     if (!base || !positive(c.id) || seen.has(c.id) || !positive(c.version) || c.version>msg.version ||
         (!update && (!['before','after'].includes(c.mode) || ctx.byId.has(c.id))) ||
-        (update && (c.id!==base.id || !ctx.editable.has(c.id) || c.action!==base.action)))
+        (update && (c.id!==base.id || !(base.draft?c.draft:ctx.editable.has(c.id)) || c.action!==base.action)))
       throw Error('Повреждена адресация блока в потоке.');
     seen.add(c.id);
+    if (c.draft!==undefined) {
+      if ((update && !base.draft) || c.template || c.body || c.fields!==undefined || typeof c.comment!=='string' || c.comment.length>512)
+        throw Error('Неверные данные макета.');
+      const {id,action,anchor,mode,comment,version}=c;
+      return {id,action,anchor,mode,comment,version,...nativeDraft(action,c.draft)};
+    }
     // Rebuild from typed controls. Never import source or callbacks from disk.
     return {...c,...build(ctx,c.action,c.template,c.fields,update ? base : null,c.body)};
   });
@@ -133,6 +141,7 @@ function summary(ctx,row,change,details) {
     comment:visible(row.comment ?? (row.id===base.id ? base.comment : ''))};
   if (form) Object.assign(out,{template:form.key,updateOnly:!!form.updateOnly,templateChildren:form.children?.length});
   if (change) Object.assign(out,{mode:change.mode,anchor:change.anchor,version:change.version});
+  if (row.draft) return {...out,editable:true,draft:row.draft,executable:false,fields:[]};
   if (details && out.editable) {
     if (form?.body && change?.body) out.body=change.body.map(({action,fields})=>({action,
       fields:Object.fromEntries(Object.entries(fields || {}).map(([id,v])=>[id,
@@ -187,32 +196,46 @@ function editPlan(ctx,changes,p,n) {
     return p.id;
   }
   const old=existing || base;
-  if (update && !existing && !ctx.editable.has(p.id))
+  if (update && !existing && !base.draft && !ctx.editable.has(p.id))
     throw Error('Этот блок допускает вставку до и после. Для изменения полей нужна поддерживаемая нативная форма.');
-  const action=p.action ? resolveNativeName(p.action,ctx.meta.forms) : update ? old.action : undefined;
-  if (!action || !ctx.meta.forms.includes(action)) throw Error('Выберите action из bas_worker_schema для этой сборки.');
-  if (update && action!==old.action) throw Error('Для update нужно сохранить тип блока.');
-  if (projectCalls.includes(action) && ctx.byId.get(existing?.anchor ?? p.id)?.functionId)
-    throw Error('Вызов проверенной функции разрешён только из Main.');
-  const prior=existing ? existing.template : originalTemplate(ctx,p.id)?.key;
-  const template=p.template ?? (update ? prior : undefined);
-  const fields={...(update && prior===template ? existing?.fields : {}),...p.fields};
-  if (update && existing && prior===template) {
-    for (const f of existing.dat.d) if (f.type==='constr' && f.class && Object.hasOwn(p.fields || {},f.id) &&
-        typeof fields[f.id]!=='object') fields[f.id]={class:f.class,data:fields[f.id]};
+  const layout=update?old.draft:p.draft;
+  if (update && p.draft && !layout) throw Error('Исполняемый блок нельзя заменить макетом.');
+  let change;
+  if (layout) {
+    if (p.fields!==undefined || p.body || p.template) throw Error('Макет BAS не принимает параметры выполнения.');
+    const action=p.action ?? (update?old.action:undefined);
+    if (update && action!==old.action) throw Error('Для update нужно сохранить тип блока.');
+    change={action,version:n,comment:p.comment ?? (update?old.comment:''),
+      ...nativeDraft(action,{...layout,...p.draft})};
+  } else {
+    const action=p.action ? resolveNativeName(p.action,ctx.meta.forms) : update ? old.action : undefined;
+    if (!action || !ctx.meta.forms.includes(action)) throw Error('Выберите action из bas_worker_schema для этой сборки.');
+    if (update && action!==old.action) throw Error('Для update нужно сохранить тип блока.');
+    if (projectCalls.includes(action) && ctx.byId.get(existing?.anchor ?? p.id)?.functionId)
+      throw Error('Вызов проверенной функции разрешён только из Main.');
+    const prior=existing ? existing.template : originalTemplate(ctx,p.id)?.key;
+    const template=p.template ?? (update ? prior : undefined);
+    const fields={...(update && prior===template ? existing?.fields : {}),...p.fields};
+    if (update && existing && prior===template) {
+      for (const f of existing.dat.d) if (f.type==='constr' && f.class && Object.hasOwn(p.fields || {},f.id) &&
+          typeof fields[f.id]!=='object') fields[f.id]={class:f.class,data:fields[f.id]};
+    }
+    const original=update && (!existing || existing.mode==='update') ? base : null;
+    const body=p.body ?? (update && prior===template ? existing?.body : undefined);
+    const built=build(ctx,action,template,fields,original,body);
+    change={action,fields,...built,
+      version:n,comment:p.comment ?? (update ? old.comment : '')};
+    if (update) {
+      // Preserve the actual class when a partial edit follows an earlier class change.
+      const normalized={};
+      if (built.selector) normalized[built.selector]=built.dat.p.css;
+      for (const f of built.dat.d) if (Object.hasOwn(change.fields,f.id))
+        normalized[f.id]=f.class ? {class:f.class,data:f.data} : f.data;
+      change.fields=normalized;
+    }
   }
-  const original=update && (!existing || existing.mode==='update') ? base : null;
-  const body=p.body ?? (update && prior===template ? existing?.body : undefined);
-  const built=build(ctx,action,template,fields,original,body);
-  const change={action,fields,...built,
-    version:n,comment:p.comment ?? (update ? old.comment : '')};
   if (update) {
-    // Preserve the actual class when a partial edit follows an earlier class change.
-    const normalized={};
-    if (built.selector) normalized[built.selector]=built.dat.p.css;
-    for (const f of built.dat.d) if (Object.hasOwn(change.fields,f.id))
-      normalized[f.id]=f.class ? {class:f.class,data:f.data} : f.data;
-    Object.assign(change,{id:p.id,anchor:existing?.anchor ?? p.id,mode:existing?.mode ?? 'update',fields:normalized});
+    Object.assign(change,{id:p.id,anchor:existing?.anchor ?? p.id,mode:existing?.mode ?? 'update'});
     if (existing) changes.splice(changes.indexOf(existing),1,change);
     else changes.push(change);
   } else {
@@ -229,8 +252,8 @@ function editPlan(ctx,changes,p,n) {
 }
 async function publish(root,w,version,changes) {
   const snapshot={format:1,worker:w,version,
-    changes:changes.map(({id,action,anchor,mode,fields,comment,version,template,body})=>({id,action,anchor,mode,fields,comment,version,template,body})),
-    ops:changes.map(({id,anchor,mode,op,version})=>({id,anchor,mode,op,version}))};
+    changes:changes.map(({id,action,anchor,mode,fields,comment,version,template,body,draft})=>({id,action,anchor,mode,fields,comment,version,template,body,draft})),
+    ops:changes.filter(c=>!c.draft).map(({id,anchor,mode,op,version})=>({id,anchor,mode,op,version}))};
   const raw=JSON.stringify(snapshot);
   if (Buffer.byteLength(raw)>maxBytes) throw Error('План потока превышает 1 МиБ.');
   const tmp=join(root,randomUUID()+'.tmp');
@@ -248,7 +271,7 @@ async function commit(p,edits) {
   if (!Array.isArray(edits) || !edits.length || edits.length>524) throw Error('Нужно от 1 до 524 правок.');
   const ids=edits.map((edit,i)=>{
     try {
-      if (edit.mode==='reset' && (edit.action || edit.fields || edit.body || edit.template || edit.comment!==undefined))
+      if (edit.mode==='reset' && (edit.action || edit.fields || edit.body || edit.template || edit.draft || edit.comment!==undefined))
         throw Error('Для reset укажите только ID и версию потока.');
       return editPlan(ctx,changes,edit,n);
     } catch (e) {
@@ -262,15 +285,15 @@ async function commit(p,edits) {
   const check=await statusRow(ctx.root,p.worker,state.queued,(await inventory(ctx.root)).superseded);
   if (!check.active) throw Error('Поток завершил выполнение во время подготовки правки.');
   await publish(ctx.root,p.worker,n,changes);
-  return {ctx,state,n,ids,changes:changes.length};
+  return {ctx,state,n,ids,layout:!!changes.find(c=>c.id===ids[0])?.draft,changes:changes.length,draftCount:changes.filter(c=>c.draft).length};
 }
 export async function workerBatch(p) {
-  const {ctx,state,n,ids,changes}=await commit(p,p.edits);
+  const {ctx,state,n,ids,changes,draftCount}=await commit(p,p.edits);
   return {project:ctx.project,worker:p.worker,thread:state.thread,pid:state.pid,revision:version(p.worker,n),
-    version:n,ids,changes,state:'queued',maxChanges:ctx.meta.maxChanges};
+    version:n,ids,changes,draftCount,state:'queued',maxChanges:ctx.meta.maxChanges};
 }
 export async function workerAction(p,signal) {
-  const {ctx,state,n,ids:[id]}=await commit(p,[p]);
+  const {ctx,state,n,ids:[id],draftCount,layout}=await commit(p,[p]);
   const deadline=Date.now()+(p.waitMs || 0);
   let live;
   for (;;) {
@@ -279,9 +302,9 @@ export async function workerAction(p,signal) {
     const failed=live.fault?.version===n;
     const outcome=failed?'failed':applied?'applied':live.received>=n ? (p.mode==='reset'?'reset':'received'):
       live.active?'queued':'ended';
-    if (Date.now()>=deadline || !live.active || ['applied','failed','reset'].includes(outcome))
+    if ((layout && outcome==='received') || Date.now()>=deadline || !live.active || ['applied','failed','reset'].includes(outcome))
       return {project:ctx.project,worker:p.worker,thread:state.thread,pid:state.pid,revision:version(p.worker,n),
-        version:n,id,mode:p.mode,state:outcome,received:live.received,blockId:live.blockId,phase:live.phase};
+        version:n,id,mode:p.mode,draftCount,...(layout?{executable:false}:{}),state:outcome,received:live.received,blockId:live.blockId,phase:live.phase};
     await delay(75,undefined,{signal});
   }
 }
@@ -299,5 +322,5 @@ export async function exportWorker({project,worker,revision}) {
   const path=ctx.source.path.slice(0,-4)+'.worker-'+state.thread+'-'+randomUUID().slice(0,8)+'.xml';
   await writeFile(path,xml,{flag:'wx'});
   return {project:path.replaceAll('\\','/'),worker,revision:state.revision,thread:state.thread,
-    changes:changes.length,blocks:rows.length,received:state.received,pending:state.pending};
+    changes:changes.length,draftCount:changes.filter(c=>c.draft).length,blocks:rows.length,received:state.received,pending:state.pending};
 }

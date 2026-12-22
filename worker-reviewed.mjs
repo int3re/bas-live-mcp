@@ -5,6 +5,14 @@ import {lstat,readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 
 const approved={
+  "IdleEmulation": {
+    "manifest": "JIU-_xz9a7Z8pHejPJ0ObuEqBEhE79ebh7rNMzDci_g",
+    "engine": "ixuOX0iR2Gadw6uyBiuUrFoLF525gEfgOJKNHw-aBXE",
+    "codes": {
+      "IdleEmulationResetGeneralSettings": "-DrU4spdCMC0h1If6JH75Z_N5OmvDpjlQTOhueRBLDM",
+      "IdleEmulationSetDebug": "_haxOZia9F0CM0RhxDV1tCZbne8Y4EYwgXuJm9qrZ08"
+    }
+  },
   "Clipboard": {
     "manifest": "8YCDzgRa7-G1EHPezB0LELNYVtoc0BFkzpEfjvTcyL8",
     "engine": "47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU",
