@@ -1,0 +1,662 @@
+{
+  "2fa": {
+    "label": "Двухфакторная аутентификация",
+    "actions": {
+      "delete_2fa_alias": "Удалить учётную запись по псевдониму",
+      "get_2fa_alias_names": "Получить названия сохранённых псевдонимов",
+      "get_2fa_aliases": "Перечислить сохранённые записи двухфакторной аутентификации",
+      "get_2fa_code": "Получить код двухфакторной аутентификации",
+      "get_steam_time_offset": "Получить смещение времени Steam"
+    }
+  },
+  "ai_captcha": {
+    "label": "Капча с ИИ",
+    "actions": {
+      "solve_captcha_with_ai": "Распознать капчу с помощью ИИ"
+    }
+  },
+  "archive": {
+    "label": "Архивы",
+    "actions": {
+      "archiveFilesOrFolders": "Упаковать файлы и папки в архив",
+      "getArchiveFileList": "Получить список файлов в архиве",
+      "unpackArchive": "Распаковать архив"
+    }
+  },
+  "async_call": {
+    "label": "Асинхронные вызовы",
+    "actions": {
+      "asyncfunction_call": "Запустить функцию проекта в отдельном потоке и получить его идентификатор",
+      "asyncfunction_result": "Получить результат асинхронного вызова",
+      "asyncfunction_stop": "Остановить асинхронный поток",
+      "asyncfunction_wait": "Дождаться завершения асинхронного потока",
+      "executefunctioninseveralthreads": "Выполнить функцию в нескольких потоках"
+    }
+  },
+  "browser_elements": {
+    "label": "Элементы страницы",
+    "actions": {
+      "combobox_select_by_index": "Выбрать пункт выпадающего списка по индексу",
+      "combobox_select_by_value": "Выбрать пункт выпадающего списка по тексту",
+      "combobox_select_random_option": "Выбрать случайный пункт выпадающего списка",
+      "element_clear": "Очистить поле ввода",
+      "element_for_each": "Перебрать все элементы по селектору",
+      "element_get_attribute": "Прочитать атрибут элемента",
+      "element_get_count": "Подсчитать элементы по селектору",
+      "element_get_html": "Получить HTML элемента",
+      "element_get_size_and_position": "Получить размер и координаты элемента",
+      "element_get_style": "Прочитать свойство CSS элемента",
+      "element_get_text": "Получить текст элемента страницы",
+      "element_get_url": "Получить адрес ссылки элемента или ближайшего родительского тега a",
+      "element_is_exists": "Проверить наличие элемента",
+      "element_move": "Навести указатель на элемент",
+      "element_move_and_click": "Навести указатель и нажать на элемент",
+      "element_move_click_and_type": "Нажать на поле и ввести текст",
+      "element_screenshot": "Сделать снимок элемента",
+      "element_scroll_to": "Прокрутить страницу до элемента",
+      "element_wait": "Дождаться появления элемента",
+      "execute_javascript_on_browser_element": "Выполнить JavaScript для выбранного элемента",
+      "image_selector_clear_input_field": "Очистить поле, найденное по изображению",
+      "image_selector_exists": "Проверить наличие изображения на странице",
+      "image_selector_get_size_and_position": "Получить координаты и размер области по изображению",
+      "image_selector_move_mouse": "Навести указатель на изображение",
+      "image_selector_move_mouse_and_click": "Нажать на найденное изображение",
+      "image_selector_move_mouse_and_drag_start": "Начать перетаскивание по образцу изображения",
+      "image_selector_move_mouse_and_drop": "Завершить перетаскивание на найденном изображении",
+      "image_selector_move_mouse_click_and_type": "Ввести текст в поле, найденное по изображению",
+      "image_selector_wait_for_match": "Дождаться совпадения с изображением"
+    }
+  },
+  "browser_fingerprint": {
+    "label": "Отпечатки браузера",
+    "actions": {
+      "apply_browser_fingerprint": "Применить отпечаток браузера",
+      "download_browser_fingerprint_demo": "Получить демонстрационный отпечаток",
+      "download_browser_fingerprint_with_key": "Получить отпечаток по лицензии"
+    }
+  },
+  "browser_network": {
+    "label": "Сеть браузера",
+    "actions": {
+      "allowBrowserDownloads": "Разрешить скачивание файлов в браузере",
+      "allowBrowserRequests": "Разрешить браузерные запросы по фильтру",
+      "allowBrowserTabs": "Разрешить открытие новых вкладок",
+      "blockBrowserRequests": "Заблокировать запросы по фильтру",
+      "captureBrowserNetworkData": "Начать сбор данных сетевых запросов и ответов браузера",
+      "clearBrowserNetworkData": "Очистить собранные сетевые данные браузера",
+      "clearBrowserNetworkFilters": "Очистить фильтры сетевых запросов",
+      "disableBrowserNetworkRules": "Отключить сетевые правила браузера",
+      "excludeBrowserNetworkDataFromCapture": "Исключить запросы из сбора сетевых данных",
+      "getBrowserNetworkRuleStats": "Получить статистику применения сетевых правил",
+      "getBrowserResponseStatus": "Получить код статуса ответа браузера",
+      "getCapturedBrowserNetworkEntries": "Получить журнал браузерных запросов и ответов",
+      "getLatestCapturedBrowserResponseBody": "Прочитать тело последнего сохранённого ответа браузера",
+      "isBrowserRequestLoaded": "Проверить получение заголовков ответа браузером",
+      "loadHttpClientCookiesIntoBrowser": "Загрузить cookies HTTP-клиента в браузер",
+      "redirectBrowserRequests": "Перенаправить запросы браузера",
+      "replaceBrowserRequestBody": "Заменить тело запроса браузера",
+      "replaceBrowserResponseBody": "Заменить тело ответа браузера",
+      "restoreBrowserCookies": "Восстановить cookies браузера",
+      "restrictBrowserDownloads": "Запретить скачивание файлов в браузере",
+      "restrictBrowserTabs": "Ограничить открытие вкладок",
+      "saveBrowserCookies": "Сохранить cookies браузера",
+      "setBrowserRequestHeader": "Задать HTTP-заголовок запроса браузера"
+    }
+  },
+  "browser_page": {
+    "label": "Страницы браузера",
+    "actions": {
+      "click_extension_button": "Нажать кнопку расширения",
+      "execute_javascript_in_browser": "Выполнить JavaScript на странице",
+      "execute_javascript_on_every_page_load": "Выполнять JavaScript при каждой загрузке страницы",
+      "html": "Получить HTML текущей страницы",
+      "load": "Загрузить страницу по адресу URL",
+      "move_and_click_on_coordinates": "Переместить указатель и нажать по координатам",
+      "move_on_coordinates": "Переместить указатель по координатам",
+      "navigateback": "Вернуться на предыдущую страницу",
+      "renderscreen": "Сделать снимок области страницы в формате PNG и получить его в Base64",
+      "rotate_mouse_wheel_down": "Прокрутить колесо мыши вниз",
+      "rotate_mouse_wheel_up": "Прокрутить колесо мыши вверх",
+      "screen": "Получить размер экрана браузера, положение указателя и прокрутки",
+      "scroll": "Прокрутить страницу до координат",
+      "scroll_bottom": "Прокрутить страницу в конец",
+      "scroll_top": "Прокрутить страницу в начало",
+      "set_result_of_next_open_file_dialog": "Указать файл для следующего диалога открытия",
+      "type": "Ввести текст с клавиатуры",
+      "url": "Получить текущий URL страницы",
+      "wait_for_current_download_in_browser": "Дождаться завершения текущего скачивания"
+    }
+  },
+  "browser_settings": {
+    "label": "Настройки браузера",
+    "actions": {
+      "browsersettings_browser_version": "Выбрать версию браузера",
+      "browsersettings_commandline": "Задать параметры командной строки браузера",
+      "browsersettings_components": "Настроить компоненты браузера",
+      "browsersettings_extensions": "Настроить расширения браузера",
+      "browsersettings_fps": "Задать частоту кадров браузера",
+      "browsersettings_profile": "Настроить профиль браузера",
+      "browsersettings_proxy_support": "Настроить поддержку прокси",
+      "browsersettings_quic": "Настроить протокол QUIC",
+      "browsersettings_safebrowsing": "Настроить Safe Browsing",
+      "browsersettings_webrtc": "Настроить WebRTC",
+      "browsersettings_widevine": "Настроить Widevine",
+      "get_current_profile_path": "Узнать путь к текущему профилю",
+      "getbrowserversionlist": "Получить список версий браузера",
+      "getcurrentbrowserversion": "Узнать текущую версию браузера",
+      "proxy": "Настроить прокси браузера",
+      "reset": "Перезапустить браузер со сбросом данных и настроек",
+      "resize": "Изменить размер окна браузера"
+    }
+  },
+  "captcha_solving": {
+    "label": "Решение капчи",
+    "actions": {
+      "element_solve_image_captcha": "Распознать изображение капчи в элементе",
+      "solve_geetest": "Обработать GeeTest",
+      "solve_hcaptcha": "Обработать hCaptcha",
+      "solve_image_captcha": "Распознать изображение капчи",
+      "solve_recaptcha": "Обработать reCAPTCHA",
+      "solve_turnstile": "Обработать Turnstile"
+    }
+  },
+  "checksum": {
+    "label": "Контрольные суммы",
+    "actions": {
+      "calculateBase64DataChecksum": "Рассчитать контрольную сумму данных Base64",
+      "calculateFileChecksum": "Рассчитать контрольную сумму файла",
+      "calculateStringChecksum": "Рассчитать контрольную сумму строки",
+      "getSupportedHashAlgorithms": "Получить поддерживаемые алгоритмы хеширования"
+    }
+  },
+  "clipboard": {
+    "label": "Буфер обмена",
+    "actions": {
+      "ClipboardGet": "Прочитать буфер обмена",
+      "ClipboardSet": "Записать в буфер обмена"
+    }
+  },
+  "date_time": {
+    "label": "Дата и время",
+    "actions": {
+      "datetime_addsecondstodate": "Добавить интервал к дате",
+      "datetime_changedate": "Изменить компоненты даты",
+      "datetime_changetimezone": "Перевести время в другой часовой пояс",
+      "datetime_createdate": "Создать дату",
+      "datetime_datenow": "Получить текущие дату и время",
+      "datetime_datetomseconds": "Перевести дату в миллисекунды от начала эпохи Unix",
+      "datetime_datetostring": "Отформатировать дату и время в строку",
+      "datetime_dayofmonth": "Получить день месяца",
+      "datetime_dayofweek": "Получить день недели",
+      "datetime_dayofyear": "Получить номер дня в году",
+      "datetime_gettimezone": "Получить часовой пояс",
+      "datetime_hour": "Получить часы",
+      "datetime_millisecond": "Получить миллисекунды",
+      "datetime_minute": "Получить минуты",
+      "datetime_month": "Получить месяц",
+      "datetime_msecondstodate": "Преобразовать миллисекунды в дату",
+      "datetime_second": "Получить секунды",
+      "datetime_stringtodate": "Разобрать строку с датой",
+      "datetime_substractdates": "Вычислить разницу между датами",
+      "datetime_unixtime": "Получить время Unix",
+      "datetime_year": "Получить год"
+    }
+  },
+  "drag_and_drop": {
+    "label": "Перетаскивание",
+    "actions": {
+      "drag_start_file": "Начать перетаскивание файла",
+      "drag_start_on_coordinates": "Начать перетаскивание по координатам",
+      "drop_on_coordinates": "Отпустить объект по координатам",
+      "element_move_and_drag_start": "Начать перетаскивание элемента",
+      "element_move_and_drop": "Отпустить объект над элементом"
+    }
+  },
+  "excel": {
+    "label": "Excel",
+    "actions": {
+      "clearExcelCell": "Очистить ячейку",
+      "clearExcelCellsRange": "Очистить диапазон ячеек",
+      "clearExcelSheet": "Очистить лист",
+      "closeExcelFile": "Закрыть книгу Excel",
+      "convertExcelToJson": "Преобразовать книгу Excel в JSON",
+      "convertJsonToExcel": "Преобразовать JSON в книгу Excel",
+      "createOrClearExcelFile": "Создать или очистить файл Excel",
+      "exportExcelFileFromResources": "Экспортировать ресурсы в Excel",
+      "findAllExcelCells": "Найти все подходящие ячейки",
+      "findExcelCell": "Найти ячейку",
+      "getExcelCellFormula": "Получить формулу ячейки",
+      "getExcelCellStyle": "Получить свойство стиля ячейки",
+      "getExcelCellStyles": "Получить стили ячейки",
+      "getExcelColumnWidth": "Получить ширину столбца",
+      "getExcelRowCount": "Подсчитать строки на листе",
+      "getExcelRowHeight": "Получить высоту строки",
+      "getExcelSheetNames": "Получить названия листов",
+      "importExcelFileToResources": "Импортировать Excel в ресурсы",
+      "insertExcelRows": "Вставить строки",
+      "insertExcelSheet": "Вставить лист",
+      "moveExcelSheet": "Переместить лист",
+      "readExcelCell": "Прочитать значение ячейки",
+      "readExcelCellRange": "Прочитать диапазон ячеек",
+      "readExcelRows": "Прочитать строки листа",
+      "readExcelSheet": "Прочитать лист целиком",
+      "removeExcelRows": "Удалить строки",
+      "removeExcelSheet": "Удалить лист",
+      "renameExcelSheet": "Переименовать лист",
+      "setExcelCellFormula": "Задать формулу ячейки",
+      "setExcelCellRangeStyle": "Задать свойство стиля диапазона",
+      "setExcelCellRangeStyles": "Задать стили диапазона",
+      "setExcelCellStyle": "Задать свойство стиля ячейки",
+      "setExcelCellStyles": "Задать стили ячейки",
+      "setExcelColumnWidth": "Задать ширину столбца",
+      "setExcelRowHeight": "Задать высоту строки",
+      "writeExcelCell": "Записать значение в ячейку",
+      "writeExcelCellRange": "Записать диапазон ячеек",
+      "writeExcelSheet": "Записать лист"
+    }
+  },
+  "external_sql": {
+    "label": "Внешние базы SQL",
+    "actions": {
+      "closeSqlConnection": "Закрыть соединение с базой SQL",
+      "configureSqlConnection": "Настроить соединение с базой SQL",
+      "countSqlRecords": "Подсчитать записи в таблице SQL",
+      "deleteSqlRecord": "Удалить запись SQL",
+      "deleteSqlRecords": "Удалить несколько записей SQL",
+      "executeSqlQuery": "Выполнить SQL-запрос",
+      "insertSqlRecord": "Добавить запись SQL",
+      "insertSqlRecords": "Добавить несколько записей SQL",
+      "selectSqlRecord": "Выбрать одну запись SQL",
+      "selectSqlRecords": "Выбрать несколько записей SQL",
+      "setSqlDebug": "Настроить отладку SQL",
+      "updateSqlRecord": "Обновить запись SQL",
+      "updateSqlRecords": "Обновить несколько записей SQL"
+    }
+  },
+  "filesystem": {
+    "label": "Файловая система",
+    "actions": {
+      "copy_file_or_folder": "Скопировать файл или папку",
+      "create_folder": "Создать папку",
+      "get_file_or_folder_info": "Получить свойства файла или папки",
+      "move_file_or_folder": "Переместить файл или папку",
+      "read_binary_file_to_base64": "Прочитать двоичный файл в Base64",
+      "read_file": "Прочитать текстовый файл",
+      "read_file_to_list": "Прочитать строки файла в список",
+      "remove_file_or_folder": "Удалить файл или папку",
+      "search_files_or_folders": "Найти файлы или папки",
+      "write_base64_data_to_binary_file": "Записать данные Base64 в двоичный файл",
+      "write_or_append_list_to_file": "Записать или дописать список в файл",
+      "write_or_append_text_to_file": "Записать или дописать текст в файл"
+    }
+  },
+  "functions": {
+    "label": "Функции проекта",
+    "actions": {
+      "callprojectfunction": "Вызвать функцию проекта",
+      "getprojectfunctionparameter": "Получить параметр функции проекта"
+    }
+  },
+  "general": {
+    "label": "Общие действия",
+    "actions": {
+      "clear_log": "Очистить журнал",
+      "custom": "Выполнить пользовательский код BAS",
+      "global_variable_get": "Прочитать глобальную переменную",
+      "global_variable_increase": "Увеличить глобальную переменную",
+      "global_variable_set": "Создать или перезаписать глобальную переменную",
+      "log": "Вывести сообщение в журнал",
+      "project_die": "Завершить работу проекта",
+      "randomint": "Получить случайное целое число",
+      "save_result": "Сохранить результат",
+      "set_general_timeout": "Установить таймаут выполнения",
+      "sleep": "Подождать заданное число миллисекунд",
+      "thread_success": "Успешно завершить поток"
+    }
+  },
+  "http_client": {
+    "label": "HTTP-клиент",
+    "actions": {
+      "HttpClearHeaders": "Очистить заголовки HTTP-клиента",
+      "HttpGetContent": "Прочитать тело последнего HTTP-ответа",
+      "HttpGetCurrentURL": "Получить конечный URL после перенаправлений",
+      "HttpGetHeader": "Получить заголовок HTTP-ответа по имени",
+      "HttpGetStatus": "Получить код статуса HTTP-ответа",
+      "HttpReset": "Сбросить настройки HTTP-клиента",
+      "HttpRestoreCookies": "Восстановить cookies HTTP-клиента",
+      "HttpSaveCookies": "Сохранить cookies HTTP-клиента",
+      "HttpSetFingerprint": "Задать отпечаток HTTP-клиента",
+      "HttpSetProxy": "Настроить прокси HTTP-клиента"
+    }
+  },
+  "idle_emulation": {
+    "label": "Имитация действий пользователя",
+    "actions": {
+      "idle_emulation_disable_auto": "Выключить автоматический режим имитации",
+      "idle_emulation_enable_auto": "Включить автоматический режим имитации",
+      "idle_emulation_run": "Запустить имитацию действий при ожидании",
+      "idle_emulation_set_debug": "Настроить отладку имитации"
+    }
+  },
+  "image_processing": {
+    "label": "Обработка изображений",
+    "actions": {
+      "createImage": "Создать изображение",
+      "cropImage": "Обрезать изображение",
+      "drawTextOnImage": "Нарисовать текст на изображении",
+      "fillImageRectangle": "Заполнить прямоугольную область цветом",
+      "findBestImageMatch": "Найти лучшее совпадение с образцом",
+      "getImageAsBase64": "Получить изображение в формате Base64",
+      "getImagePixel": "Получить цвет пикселя",
+      "getImageSize": "Узнать размеры изображения",
+      "loadImageFromBase64": "Загрузить изображение из Base64",
+      "pasteImageOntoImage": "Вставить изображение в другое изображение",
+      "releaseImage": "Освободить память изображения",
+      "resizeImage": "Изменить размеры изображения",
+      "setImageExportFormat": "Установить формат экспорта изображения",
+      "setImagePixel": "Изменить цвет пикселя"
+    }
+  },
+  "internal_database": {
+    "label": "Внутренняя база данных",
+    "actions": {
+      "copyInternalDatabaseGroup": "Скопировать группу записей",
+      "countInternalDatabaseRecords": "Подсчитать записи в базе",
+      "createInternalDatabaseGroup": "Создать группу записей",
+      "deleteInternalDatabaseGroup": "Удалить группу записей",
+      "deleteInternalDatabaseRecord": "Удалить запись из базы",
+      "deleteInternalDatabaseRecords": "Удалить несколько записей из базы",
+      "findInternalDatabaseRecords": "Найти записи в базе по фильтру",
+      "getInternalDatabaseRecord": "Получить запись из базы",
+      "insertInternalDatabaseRecord": "Добавить запись в базу",
+      "listInternalDatabaseGroups": "Перечислить группы записей",
+      "transferInternalDatabaseRecord": "Перенести запись в другую группу",
+      "updateInternalDatabaseGroup": "Обновить группу записей",
+      "updateInternalDatabaseRecord": "Обновить запись в базе",
+      "updateInternalDatabaseRecords": "Обновить несколько записей в базе"
+    }
+  },
+  "json": {
+    "label": "JSON",
+    "actions": {
+      "JsonCount": "Подсчитать совпадения по JSONPath",
+      "JsonCreate": "Создать объект JSON из пар ключей и значений",
+      "JsonGet": "Получить значение по JSONPath",
+      "JsonGetAll": "Получить все совпадения по JSONPath",
+      "JsonGetAllKeys": "Перечислить ключи объекта",
+      "JsonGetKey": "Получить ключ",
+      "JsonIsValid": "Проверить корректность JSON",
+      "JsonParse": "Преобразовать строку JSON в значение",
+      "JsonRemove": "Удалить значение по JSONPath",
+      "JsonSet": "Задать значение по JSONPath",
+      "JsonStringify": "Преобразовать значение в строку JSON"
+    }
+  },
+  "labels": {
+    "label": "Метки и переходы",
+    "actions": {
+      "GoToLabel": "Перейти к метке",
+      "SetLabel": "Установить метку"
+    }
+  },
+  "list": {
+    "label": "Списки",
+    "actions": {
+      "AppendElementToList": "Добавить элемент в конец списка",
+      "CopyList": "Скопировать список",
+      "CreateList": "Создать список из переданных элементов",
+      "DeleteListElementByIndex": "Удалить элемент по индексу",
+      "DeleteListElementsByValue": "Удалить элементы по значению",
+      "FindIndexOfElementInList": "Найти индекс элемента списка",
+      "GetFirstListElement": "Получить первый элемент списка",
+      "GetLastListElement": "Получить последний элемент списка",
+      "GetListElementByIndex": "Получить элемент списка по индексу",
+      "InsertElementIntoList": "Вставить элемент по индексу",
+      "ListCompare": "Сравнить списки",
+      "ListContains": "Проверить наличие элемента в списке",
+      "ListJoin": "Объединить элементы списка в строку",
+      "ListLength": "Узнать длину списка",
+      "ListMerge": "Объединить списки",
+      "ListSetElement": "Заменить элемент списка",
+      "ListSort": "Отсортировать список",
+      "ParseStringToList": "Разбить строку на список по разделителю",
+      "RandomListElement": "Получить случайный элемент списка",
+      "RemoveDuplicatesFromList": "Удалить дубликаты из списка",
+      "RemoveListPart": "Удалить часть списка",
+      "ShuffleList": "Перемешать список",
+      "Sublist": "Выделить часть списка"
+    }
+  },
+  "node": {
+    "label": "Node.js",
+    "actions": {
+      "execute_node": "Выполнить код Node.js проекта"
+    }
+  },
+  "path": {
+    "label": "Пути к файлам",
+    "actions": {
+      "GetDefaultWorkingFolder": "Получить рабочую папку по умолчанию",
+      "GetPathInfo": "Разобрать путь к файлу",
+      "GetProjectDirectory": "Получить каталог проекта",
+      "GetProjectFilePath": "Получить полный путь к файлу проекта",
+      "GetSystemPath": "Получить путь к системной папке",
+      "IsAbsolutePath": "Проверить, является ли путь абсолютным",
+      "JoinPaths": "Соединить части пути",
+      "NormalizePath": "Нормализовать путь",
+      "PathGetDirectoryName": "Извлечь путь к каталогу",
+      "PathGetExtensionName": "Извлечь расширение файла",
+      "PathGetFileName": "Извлечь имя файла"
+    }
+  },
+  "processes": {
+    "label": "Процессы",
+    "actions": {
+      "ExecuteProcess": "Запустить процесс"
+    }
+  },
+  "qrcode": {
+    "label": "QR-коды",
+    "actions": {
+      "create_qr_code": "Создать QR-код",
+      "element_read_qr_code": "Прочитать QR-код в элементе страницы",
+      "read_qr_code": "Прочитать QR-код с изображения"
+    }
+  },
+  "receive_email": {
+    "label": "Получение почты",
+    "actions": {
+      "addEmailFlags": "Добавить флаги письмам",
+      "closeEmailReceiver": "Закрыть соединение с почтовым сервером",
+      "configureEmailReceiver": "Настроить получение почты",
+      "copyEmails": "Скопировать письма",
+      "countEmails": "Подсчитать письма",
+      "createEmailFolder": "Создать почтовую папку",
+      "deleteEmailFolder": "Удалить почтовую папку",
+      "deleteEmails": "Удалить письма",
+      "findEmail": "Найти письмо",
+      "findEmailId": "Найти идентификатор письма",
+      "findEmailIds": "Найти идентификаторы писем",
+      "getEmailById": "Получить письмо по идентификатору",
+      "getEmailFlags": "Получить флаги письма",
+      "getEmailFolderStatus": "Проверить состояние почтовой папки",
+      "getLatestEmail": "Получить последнее письмо",
+      "getLatestEmailId": "Получить идентификатор последнего письма",
+      "listEmailFolders": "Перечислить почтовые папки",
+      "moveEmails": "Переместить письма",
+      "removeEmailFlags": "Удалить флаги писем",
+      "renameEmailFolder": "Переименовать почтовую папку",
+      "setEmailFlags": "Заменить флаги писем",
+      "setEmailReceiverDebug": "Настроить отладку получения почты",
+      "setEmailReceiverProxy": "Настроить прокси для получения почты",
+      "waitForEmail": "Дождаться письма",
+      "waitForEmailId": "Дождаться идентификатора письма",
+      "waitForEmailIds": "Дождаться идентификаторов писем"
+    }
+  },
+  "regexp": {
+    "label": "Регулярные выражения",
+    "actions": {
+      "RegexpFirst": "Найти первое совпадение с регулярным выражением",
+      "RegexpMatch": "Проверить соответствие строки регулярному выражению",
+      "RegexpReplace": "Заменить совпадения с регулярным выражением",
+      "RegexpScan": "Найти все совпадения с регулярным выражением",
+      "RegexpSplit": "Разделить строку по регулярному выражению"
+    }
+  },
+  "remote_server": {
+    "label": "Удалённый сервер",
+    "actions": {
+      "calculateSshFileSha1": "Получить контрольную сумму удалённого файла",
+      "closeRemoteServerConnection": "Закрыть соединение с удалённым сервером",
+      "configureRemoteServerConnection": "Настроить соединение с удалённым сервером",
+      "copyRemoteFileOrFolder": "Скопировать файл или папку на сервере",
+      "createRemoteFile": "Создать файл на сервере",
+      "createRemoteFolder": "Создать папку на сервере",
+      "doesRemoteFileOrFolderExist": "Проверить наличие удалённого файла или папки",
+      "downloadRemoteFileOrFolder": "Скачать файл или папку с сервера",
+      "executeSshCommand": "Выполнить команду SSH",
+      "getRemoteFileOrFolderInfo": "Получить сведения об удалённом файле или папке",
+      "moveRemoteFileOrFolder": "Переместить файл или папку на сервере",
+      "readRemoteFileAsBase64": "Прочитать удалённый файл в Base64",
+      "readRemoteTextFile": "Прочитать текстовый файл на сервере",
+      "readRemoteTextFileLines": "Прочитать строки удалённого файла",
+      "removeRemoteFileOrFolder": "Удалить файл или папку на сервере",
+      "searchRemoteFilesOrFolders": "Найти удалённые файлы или папки",
+      "uploadLocalFileOrFolder": "Загрузить файл или папку на сервер",
+      "writeRemoteFileFromBase64": "Записать данные Base64 в удалённый файл",
+      "writeRemoteTextFile": "Записать текст в удалённый файл",
+      "writeRemoteTextFileLines": "Записать строки в удалённый файл"
+    }
+  },
+  "resources": {
+    "label": "Ресурсы",
+    "actions": {
+      "ArrayToResource": "Преобразовать массив в ресурс",
+      "CreateResource": "Создать ресурс",
+      "DeleteCurrentElement": "Удалить текущий элемент ресурса",
+      "GetResourceLocation": "Получить расположение ресурса",
+      "ResourceAddElement": "Добавить элемент в ресурс",
+      "ResourceGet": "Получить элемент ресурса",
+      "ResourceLength": "Получить длину ресурса",
+      "ResourceReload": "Перезагрузить ресурс",
+      "ResourceToArray": "Преобразовать ресурс в массив"
+    }
+  },
+  "script_stats": {
+    "label": "Статистика скрипта",
+    "actions": {
+      "getthreadnumber": "Получить номер текущего потока",
+      "script_stats_fail_number": "Получить число неудачных выполнений",
+      "script_stats_is_record": "Проверить режим записи",
+      "script_stats_success_number": "Получить число успешных выполнений"
+    }
+  },
+  "sms": {
+    "label": "SMS",
+    "actions": {
+      "sms_get_balance": "Получить баланс сервиса SMS",
+      "sms_get_code": "Получить код из SMS",
+      "sms_get_countries": "Получить список стран",
+      "sms_get_number": "Получить номер для SMS",
+      "sms_get_numbers_count": "Узнать количество доступных номеров",
+      "sms_get_sites": "Получить список сайтов",
+      "sms_set_debug": "Настроить отладку SMS",
+      "sms_set_status": "Изменить статус операции SMS"
+    }
+  },
+  "smtp_client": {
+    "label": "Отправка почты",
+    "actions": {
+      "smtp_send_mail": "Отправить письмо по SMTP",
+      "smtp_set_proxy": "Настроить прокси для SMTP",
+      "smtp_set_settings": "Настроить SMTP"
+    }
+  },
+  "string_basic": {
+    "label": "Строки: основные операции",
+    "actions": {
+      "ends_with": "Проверить окончание строки",
+      "find_substring": "Найти индекс подстроки",
+      "get_substring": "Извлечь подстроку по индексам",
+      "get_substring_between": "Извлечь текст между разделителями",
+      "insert_substring": "Вставить подстроку",
+      "is_not_empty_string": "Проверить, что строка содержит данные",
+      "is_string": "Проверить тип строки",
+      "join_strings": "Соединить строки",
+      "remove_string_part": "Удалить часть строки",
+      "replacestring": "Заменить текст в строке",
+      "starts_with": "Проверить начало строки",
+      "string_contains": "Проверить наличие подстроки",
+      "string_length": "Получить длину строки",
+      "to_lower_case": "Перевести текст в нижний регистр",
+      "to_number": "Преобразовать строку в число",
+      "to_string": "Преобразовать значение в строку",
+      "to_upper_case": "Перевести текст в верхний регистр",
+      "trim": "Обрезать пробелы и другие символы по краям"
+    }
+  },
+  "string_extended": {
+    "label": "Строки: дополнительные операции",
+    "actions": {
+      "base64": "Закодировать или декодировать Base64",
+      "count_substrings": "Подсчитать вхождения подстроки",
+      "create_csv_string": "Создать строку CSV",
+      "extract_emails": "Извлечь адреса электронной почты",
+      "extract_phone_numbers": "Извлечь телефонные номера",
+      "extract_urls": "Извлечь URL из текста",
+      "html_special_characters": "Преобразовать специальные символы HTML",
+      "parse_csv_string": "Разобрать строку CSV",
+      "randomstring": "Сгенерировать случайную строку",
+      "split_to_lines": "Разбить текст на строки",
+      "template": "Подставить значения в шаблон"
+    }
+  },
+  "tabs": {
+    "label": "Вкладки",
+    "actions": {
+      "tab_close": "Закрыть вкладку",
+      "tab_create": "Создать вкладку",
+      "tab_get_info": "Получить сведения о вкладке",
+      "tab_switch": "Переключиться на вкладку"
+    }
+  },
+  "thread_lock": {
+    "label": "Синхронизация потоков",
+    "actions": {
+      "ThreadSync_Semaphore": "Ограничить число одновременных потоков с помощью семафора",
+      "ThreadSync_SemaphoreInfo": "Проверить состояние семафора"
+    }
+  },
+  "url": {
+    "label": "Адреса URL",
+    "actions": {
+      "BuildURL": "Собрать адрес URL из частей",
+      "ChangeURL": "Изменить компоненты URL",
+      "GetURLInfo": "Разобрать адрес URL",
+      "PunycodeDecode": "Декодировать Punycode",
+      "PunycodeEncode": "Закодировать домен в Punycode",
+      "URLDecode": "Декодировать URL",
+      "URLEncode": "Закодировать URL"
+    }
+  },
+  "user_interaction": {
+    "label": "Взаимодействие с пользователем",
+    "actions": {
+      "user_notification_manual_browser_control": "Передать управление браузером пользователю",
+      "user_notification_play_sound": "Воспроизвести звук",
+      "user_notification_user_input": "Запросить ввод пользователя"
+    }
+  },
+  "xpath": {
+    "label": "XPath",
+    "actions": {
+      "XpathCount": "Подсчитать узлы по XPath",
+      "XpathExists": "Проверить наличие узла по XPath",
+      "XpathText": "Получить текст первого узла по XPath",
+      "XpathTextList": "Получить список текстов по XPath",
+      "XpathXml": "Получить XML первого узла по XPath",
+      "XpathXmlList": "Получить список XML по XPath"
+    }
+  }
+}

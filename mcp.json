@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "bas": {
+      "command": "node.exe",
+      "args": [
+        "C:/Tools/bas-mcp/server.mjs"
+      ]
+    }
+  }
+}

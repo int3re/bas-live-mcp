@@ -1,0 +1,33 @@
+{
+  "name": "bas-live-mcp",
+  "version": "1.15.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.4"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test \"test/*.test.mjs\"",
+    "test:live": "node live-check.mjs",
+    "test:traffic": "node traffic-check.mjs",
+    "test:runtime": "node runtime-check.mjs",
+    "test:workers": "node worker-check.mjs --no-library",
+    "test:worker-library": "node worker-check.mjs",
+    "test:worker-dom": "node worker-dom-check.mjs",
+    "demo:exe": "node worker-exe-check.mjs pack",
+    "test:exe": "node worker-exe-check.mjs verify",
+    "test:exe:io": "node worker-exe-check.mjs verify-io",
+    "demo:release": "node worker-release-check.mjs prepare",
+    "test:release": "node worker-release-check.mjs verify",
+    "catalog:html": "node build-catalog.mjs",
+    "catalog:workers": "node worker-coverage.mjs",
+    "check": "node check.mjs",
+    "test:native": "node native-check.mjs",
+    "test:hot": "node hot-check.mjs && node hot-boundary-check.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "zod": "4.6.7"
+  }
+}
