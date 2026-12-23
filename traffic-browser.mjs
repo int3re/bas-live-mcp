@@ -29,7 +29,7 @@ export function browserEndpoint(address,port) {
   return address;
 }
 
-async function browserAddress(editor) {
+export async function browserAddress(editor) {
   let port;
   try {
     const executable=join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe');

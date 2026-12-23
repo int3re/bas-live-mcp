@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { withClient } from './client.mjs';
 
 const required = [
-  'bas_status', 'bas_dialog_action', 'bas_catalog', 'bas_native_schema', 'bas_native_action',
+  'bas_status', 'bas_dialog_action', 'bas_autopilot', 'bas_timeline', 'bas_runtime_check', 'bas_catalog', 'bas_native_schema', 'bas_native_action',
   'bas_worker_prepare', 'bas_worker_schema', 'bas_worker_status',
   'bas_worker_read', 'bas_worker_action', 'bas_worker_batch', 'bas_worker_export'
 ];
@@ -21,6 +21,11 @@ try {
       process.exitCode = 1;
       return;
     }
+
+    stage = 'resources/read';
+    const guide=await client.readResource({uri:'bas://llms.txt'});
+    if (!guide.contents?.[0]?.text?.includes('bas_autopilot')) throw Error('Недоступен llms.txt');
+    console.log('Инструкция для агентов — bas://llms.txt');
 
     stage = 'tools/list';
     const tools = new Set();

@@ -1,6 +1,6 @@
 {
   "name": "bas-live-mcp",
-  "version": "1.17.0",
+  "version": "1.18.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -8,6 +8,7 @@
   },
   "scripts": {
     "start": "node server.mjs",
+    "autopilot:resume": "node autopilot.mjs --resume",
     "test": "node --test \"test/*.test.mjs\"",
     "test:live": "node live-check.mjs",
     "test:traffic": "node traffic-check.mjs",

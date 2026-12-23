@@ -142,6 +142,7 @@ function parse(text) {
 }
 
 export function parseWorkerXml(text) { return parse(text).rows; }
+export {parse as inspectWorkerXml,splice as patchWorkerScript};
 
 function splice(part,patches,prepare=false) {
   let prev=0,out='';

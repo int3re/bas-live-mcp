@@ -188,9 +188,10 @@ export async function editorRequest(op, input, nativeBatch, liveNative, route) {
       return {variables:r.variables};
     }
     if (op === 'log') {
-      const r = checked(await api.ProjectDebugReadLog({lines:input.limit, offset:input.offset}));
+      const r = checked(await api.ProjectDebugReadLog({lines:input.limit, offset:input.offset,
+        ...(input.query?{find:input.query}:{})}));
       assertTarget();
-      return { total:r.total_lines, lines:r.lines };
+      return { total:r.total_lines, matched:r.matched_lines, lines:r.lines };
     }
     if (op === 'http') {
       // Fixed readout in the BAS engine. Never replay a request or read cookies.
