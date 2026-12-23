@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { withClient } from './client.mjs';
 
 const required = [
-  'bas_status', 'bas_catalog', 'bas_native_schema', 'bas_native_action',
+  'bas_status', 'bas_dialog_action', 'bas_catalog', 'bas_native_schema', 'bas_native_action',
   'bas_worker_prepare', 'bas_worker_schema', 'bas_worker_status',
   'bas_worker_read', 'bas_worker_action', 'bas_worker_batch', 'bas_worker_export'
 ];
@@ -111,7 +111,7 @@ try {
     try {
       const status = await call('bas_status');
       if (status.blocked) {
-        console.error('BAS ожидает решения пользователя.',status.dialog.message);
+        console.error('BAS ожидает выбора.',status.dialog.message);
         if (status.dialog.buttons.length) console.error(status.dialog.buttons.join(' / '));
         console.error(status.next);
         process.exitCode = 2;

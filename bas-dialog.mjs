@@ -14,11 +14,15 @@ const buttons=[['Перезапустить','Продолжить без пер
 const terms=[...prompts,...buttons.flat()].map(s=>s.replace(/[&\s\u200B\u00AD]/g,'').toLowerCase());
 const unavailable={state:'unavailable'};
 const checkAgain='Дождитесь решения пользователя и снова вызовите bas_status. Сверьте проект и revision.';
+export const dialogChoices=['restart','continue_without_restart'];
+export const dialogIdPattern=/^[a-f0-9]{64}$/;
 
 export function describeDialog(result) {
   if (result?.state!=='candidate' || !Number.isSafeInteger(result.pid) || result.pid<1 || !Array.isArray(result.hits)) {
     const state=['clear','ambiguous'].includes(result?.state)?result.state:'unavailable';
-    return {blocked:state==='clear'?false:null,dialog:null,dialogCheck:state};
+    const gate={blocked:state==='clear'?false:null,dialog:null,dialogCheck:state};
+    if (state==='clear' && Number.isSafeInteger(result.pid) && result.pid>0) gate.basPid=result.pid;
+    return gate;
   }
   const found=new Set(result.hits);
   const language=found.has(0)?0:found.has(1)?1:-1;
@@ -35,12 +39,18 @@ export function describeDialog(result) {
   };
   if (db) dialog.restartRequiredToApply=true;
   if (db && pair<0) dialog.expectedButtons=buttons[language];
+  if (db && pair===language && dialogIdPattern.test(result.dialogId)) {
+    dialog.dialogId=result.dialogId;
+    dialog.choices=dialogChoices;
+    dialog.requiresUserChoice=false;
+  }
   return {blocked:true,busy:true,canEditNative:false,dialogCheck:'blocked',dialog,
     next:(db?'Перезапуск применит новую конфигурацию базы. При продолжении без перезапуска она пока не применится. ':'')+
-      'Не повторяйте запуск и не закрывайте окно автоматически. '+checkAgain};
+      (dialog.dialogId?'Для выбора вызовите bas_dialog_action с dialogId, choice и полным путём project. Не повторяйте запуск.':
+        'Не повторяйте запуск и не закрывайте окно автоматически. '+checkAgain)};
 }
 
-// One hidden, read-only reader per MCP process. Serialize requests, never cache
+// One hidden helper per MCP process. Serialize requests, never cache
 // a modal state after the user has closed the dialog. A stuck provider is bounded.
 let reader,queue=Promise.resolve();
 export function stopDialogReader() {
@@ -88,7 +98,7 @@ function startReader(exe) {
     child.stdout.unref?.();
     child.stdin.unref?.();
   });
-  return {exe,close,check(pid,port) {
+  return {exe,close,check(pid,port,action) {
     if (closed) return unavailable;
     clearTimeout(idle);
     child.ref();
@@ -97,13 +107,13 @@ function startReader(exe) {
     return new Promise(resolve=>{
       pending=resolve;
       timer=setTimeout(close,3000);
-      child.stdin.write(JSON.stringify({pid,port,terms})+'\n');
+      child.stdin.write(JSON.stringify({pid,port,terms,...action})+'\n');
     });
   }};
 }
 
-export async function probeDialog(dir,pid=0) {
-  if (process.platform!=='win32') return describeDialog(unavailable);
+async function queryDialog(dir,pid,action) {
+  if (process.platform!=='win32') return unavailable;
   const exe=join(dir,'BrowserAutomationStudio.exe');
   const port=Number(await readFile(join(dir,'remote_debugging_port.txt'),'utf8').catch(()=>0));
   const check=async()=>{
@@ -111,10 +121,24 @@ export async function probeDialog(dir,pid=0) {
       stopDialogReader();
       reader=startReader(exe);
     }
-    return describeDialog(await reader.check(pid,Number.isInteger(port)&&port>=1024&&port<=65535?port:0));
+    return reader.check(pid,Number.isInteger(port)&&port>=1024&&port<=65535?port:0,action);
   };
-  queue=queue.then(check,check).catch(()=>{stopDialogReader();return describeDialog(unavailable);});
+  queue=queue.then(check,check).catch(()=>{stopDialogReader();return unavailable;});
   return queue;
+}
+
+export async function probeDialog(dir,pid=0) {
+  return describeDialog(await queryDialog(dir,pid));
+}
+
+export async function invokeDialog(dir,{dialogId,choice}) {
+  if (!dialogIdPattern.test(dialogId) || !dialogChoices.includes(choice)) throw Error('Неверные параметры окна BAS.');
+  // Resolve the installation again, including ambiguity checks. Never retry
+  // a write after losing the helper's response.
+  const result=await queryDialog(dir,0,{dialogId,choice});
+  if (result.state==='invoked' && result.dialogId===dialogId) return 'invoked';
+  if (['unavailable','result_unknown'].includes(result.state)) return 'result_unknown';
+  return 'not_started';
 }
 
 export async function editorGate({dir,pid,probe=probeDialog}={}) {

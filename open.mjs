@@ -11,7 +11,7 @@ import {recordConnection,editorGate,blockedStatus} from './bas-dialog.mjs';
 const home = fileURLToPath(new URL('.',import.meta.url));
 const same = (a,b) => resolve(a).toLowerCase() === resolve(b).toLowerCase();
 
-async function selectProject(dir, file) {
+export async function selectProject(dir, file) {
   if (!file) {
     const examples = join(home,'examples');
     await mkdir(examples,{recursive:true});
@@ -54,11 +54,19 @@ export async function current(options) {
   finally { c?.close(); }
 }
 
+export async function withLaunchLock(run) {
+  const lockPath = join(home,'.opening');
+  const lock = await open(lockPath,'wx').catch(() => { throw Error('BAS уже запускается или переподключается. Проверьте bas_status.'); });
+  try { return await run(); }
+  finally {
+    await lock.close();
+    await unlink(lockPath);
+  }
+}
+
 export async function openProject(file) {
   const dir = await runtime();
-  const lockPath = join(home,'.opening');
-  const lock = await open(lockPath,'wx').catch(() => { throw Error('BAS уже запускается. Проверьте bas_status.'); });
-  try {
+  return withLaunchLock(async()=>{
     const project = await selectProject(dir,file);
     const active = await current({dir});
     if (active?.blocked) return {...active,opened:false,launchRequested:false};
@@ -75,16 +83,13 @@ export async function openProject(file) {
       await delay(500);
       let session;
       try { session = await current({dir,pid:child.pid}); } catch { continue; }
-      if (session?.blocked) return {...session,opened:false,launchRequested:true};
+      if (session?.blocked) return {...session,opened:false,launchRequested:true,expectedProject:project};
       if (!session || (session.busy && Date.now()+1500 < until)) continue;
       if (!same(project,session.project)) throw Error('Открыт другой проект. Сверьте bas_status.');
       return {...session,opened:true};
     }
     throw Error('BAS запущен, но готовность не подтверждена. Проверьте окно приложения и bas_status перед повтором.');
-  } finally {
-    await lock.close();
-    await unlink(lockPath);
-  }
+  });
 }
 
 if (process.argv[1] && same(process.argv[1],fileURLToPath(import.meta.url))) {

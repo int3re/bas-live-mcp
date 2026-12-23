@@ -1,4 +1,4 @@
-# Windows PowerShell 5.1. Read-only, no focus changes or input events.
+# Windows PowerShell 5.1. Read-only unless given an explicit, matching dialog action.
 # Only examine visible top-level windows of the chosen local BAS installation.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -27,14 +27,16 @@ public static class BasDialogWindows {
         IntPtr owner = GetWindow(window, 4); // GW_OWNER
         return owner != IntPtr.Zero && OwnedBy(owner,pid) && !IsWindowEnabled(owner);
     }
+    public static bool BasTitle(IntPtr window) {
+        var title = new StringBuilder(128);
+        GetWindowText(window, title, title.Capacity);
+        return title.ToString().Replace(" ","").Equals("BrowserAutomationStudio",StringComparison.OrdinalIgnoreCase);
+    }
     public static List<IntPtr> Candidates(uint pid) {
         var result = new List<IntPtr>();
         EnumWindows(delegate(IntPtr window, IntPtr unused) {
             if (OwnedBy(window,pid) && IsWindowEnabled(window)) {
-                var title = new StringBuilder(128);
-                GetWindowText(window, title, title.Capacity);
-                if (title.ToString().Replace(" ","").Equals("BrowserAutomationStudio",StringComparison.OrdinalIgnoreCase)
-                    || Modal(window,pid)) result.Add(window);
+                if (BasTitle(window) || Modal(window,pid)) result.Add(window);
             }
             return result.Count < 8;
         }, IntPtr.Zero);
@@ -42,6 +44,17 @@ public static class BasDialogWindows {
     }
 }
 '@
+
+function Normalize-Label([string]$label) {
+    return ($label -replace '[&\s\u200B\u00AD]','').ToLowerInvariant()
+}
+
+function Get-DialogId($app, $handle, $lang) {
+    $identity = "$($app.Id)/$($app.StartTime.Ticks)/$handle/$lang"
+    $hash = [Security.Cryptography.SHA256]::Create()
+    try { return [BitConverter]::ToString($hash.ComputeHash([Text.Encoding]::UTF8.GetBytes($identity))).Replace('-','').ToLowerInvariant() }
+    finally { $hash.Dispose() }
+}
 
 function Find-BasPrompt($request) {
     $apps = @(Get-Process -Name BrowserAutomationStudio -ErrorAction SilentlyContinue |
@@ -58,6 +71,9 @@ function Find-BasPrompt($request) {
         foreach ($handle in [BasDialogWindows]::Candidates($app.Id)) {
             $modal = [BasDialogWindows]::Modal($handle,$app.Id)
             $hits = @()
+            $buttons = @{}
+            $text = ''
+            $complete = $false
             try {
                 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
                 $element = [Windows.Automation.AutomationElement]::FromHandle($handle)
@@ -68,17 +84,26 @@ function Find-BasPrompt($request) {
                 # Some accessibility providers expose labels and buttons as
                 # panes. Never query edit values or return arbitrary window text.
                 $controls = $element.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition)
+                $complete = $true
                 foreach ($c in $controls) {
                     if ($c.Current.ProcessId -eq $app.Id -and
                         $c.Current.ControlType.ProgrammaticName -in @('ControlType.Text','ControlType.Button','ControlType.Pane','ControlType.Custom')) {
                         $labels.Add($c.Current.Name)
+                        if ($c.Current.ControlType -eq [Windows.Automation.ControlType]::Text) {
+                            $text += Normalize-Label $c.Current.Name
+                        }
+                        if ($c.Current.ControlType -eq [Windows.Automation.ControlType]::Button) {
+                            $name = Normalize-Label $c.Current.Name
+                            if ($buttons.ContainsKey($name)) { $buttons[$name] = $null }
+                            else { $buttons[$name] = $c }
+                        }
                     }
-                    if ($labels.Count -ge 40) { break }
+                    if ($labels.Count -ge 40) { $complete = $false; break }
                 }
                 # Qt can split a wrapped warning into adjacent text runs.
                 $labels.Add([string]::Join('', $labels.ToArray()))
                 foreach ($label in $labels) {
-                    $s = ($label -replace '[&\s\u200B\u00AD]','').ToLowerInvariant()
+                    $s = Normalize-Label $label
                     for ($i=0; $i -lt $request.terms.Count; $i++) {
                         if ($s -eq $request.terms[$i] -or ($i -lt 2 -and $s.Contains($request.terms[$i]))) {
                             $hits += $i
@@ -86,16 +111,43 @@ function Find-BasPrompt($request) {
                     }
                 }
             } catch {
+                $complete = $false
                 if (!$modal -and [BasDialogWindows]::OwnedBy($handle,$app.Id)) { return @{state='unavailable'} }
                 if (!$modal) { continue }
             }
             if (![BasDialogWindows]::OwnedBy($handle,$app.Id)) { continue }
             $pair = ((2 -in $hits -and 3 -in $hits) -or (4 -in $hits -and 5 -in $hits))
             if (0 -in $hits -or 1 -in $hits -or $pair -or $modal) {
-                return @{state='candidate';pid=$app.Id;modal=$modal;hits=$hits}
+                $result = @{state='candidate';pid=$app.Id;modal=$modal;hits=$hits}
+                # Recognition can be partial. Invocation requires the exact warning
+                # and two distinct, enabled UIA buttons from this same window.
+                if (!$complete -or !$pair -or ![BasDialogWindows]::BasTitle($handle) -or !$element.Current.IsEnabled) { return $result }
+                $lang = [Array]::IndexOf($request.terms,$text)
+                if ($lang -notin @(0,1)) { return $result }
+                $patterns = @{}
+                $index = 2 + 2 * $lang
+                foreach ($choice in @('restart','continue_without_restart')) {
+                    $button = $buttons[$request.terms[$index]]
+                    $invoke = $null
+                    if (!$button -or !$button.Current.IsEnabled -or
+                        !$button.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern,[ref]$invoke)) {
+                        return $result
+                    }
+                    $patterns[$choice] = $invoke
+                    $index++
+                }
+                $result.dialogId = Get-DialogId $app $handle $lang
+                if (!$request.choice -or !$patterns.ContainsKey($request.choice) -or
+                    $request.dialogId -cne $result.dialogId) { return $result }
+                if (![BasDialogWindows]::OwnedBy($handle,$app.Id) -or !$element.Current.IsEnabled) { return $result }
+                try {
+                    $patterns[$request.choice].Invoke()
+                    return @{state='invoked';pid=$app.Id;dialogId=$result.dialogId}
+                } catch { return @{state='result_unknown'} }
             }
         }
     }
+    if ($apps.Count -eq 1) { return @{state='clear';pid=$apps[0].Id} }
     return @{state='clear'}
 }
 

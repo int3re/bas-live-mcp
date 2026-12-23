@@ -31,6 +31,13 @@ test('MCP lists tools even without BAS. Invalid arguments are rejected before ed
     assert.equal((await call('bas_catalog',{kind:'native',name:'httpclientget'})).action.id,'httpclientget');
     await assert.rejects(call('bas_devtools',{project:'x',port:5000}),/invalid/i);
     await assert.rejects(call('bas_traffic_start',{project:'x',mode:'runtime'}),/XML BAS/);
+    const action=tools.find(t=>t.name==='bas_dialog_action');
+    assert.equal(action.annotations.readOnlyHint,false);
+    assert.equal(action.annotations.idempotentHint,false);
+    assert.deepEqual(action.inputSchema.required.sort(),['choice','dialogId','project']);
+    const args={choice:'restart',dialogId:'f'.repeat(64),project:'D:/test.xml'};
+    for (const bad of [{choice:'close'},{dialogId:'stale'},{project:undefined},{pid:5},{button:'Restart'}])
+      await assert.rejects(call('bas_dialog_action',{...args,...bad}),/invalid/i);
     assert.ok(tools.find(t=>t.name==='bas_edit').inputSchema.required.includes('revision'));
     assert.ok(tools.find(t=>t.name==='bas_native_action').inputSchema.required.includes('revision'));
     const edit={project:'x',revision:'v',mode:'update',id:100};

@@ -54,8 +54,7 @@ function viewSocket(list, port, view) {
 }
 
 // Only the fixed scenario and toolbox pages announced by this installation.
-export async function connect({onEvent,onClose}={}) {
-  const dir = await runtime();
+export async function discoverEditor(dir) {
   let port, targets;
   try {
     const raw = (await readFile(join(dir, 'remote_debugging_port.txt'), 'utf8')).trim();
@@ -70,7 +69,12 @@ export async function connect({onEvent,onClose}={}) {
   } catch {
     throw Error('Нет соединения с редактором BAS ' + basename(dir) + '. ' + offline);
   }
-  const identity = scenarioSocket(targets, port);
+  return {identity:scenarioSocket(targets,port),targets,port};
+}
+
+export async function connect({onEvent,onClose,dir}={}) {
+  dir??=await runtime();
+  const {identity,targets,port}=await discoverEditor(dir);
   const control = await channel(identity, onEvent, onClose);
   const evaluate = async (expression,timeout) => {
     const result = await control.call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true},undefined,timeout);
