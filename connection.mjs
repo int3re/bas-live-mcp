@@ -2,6 +2,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { resolve, basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { channel } from './devtools.mjs';
+import {recordSession,asSource,asWorking} from './record-session.mjs';
 import { controlExpression } from './traffic-client.mjs';
 import { editorRequest } from './editor.mjs';
 import { nativeForm } from './native-form.mjs';
@@ -54,10 +55,11 @@ function viewSocket(list, port, view) {
 }
 
 // Only the fixed scenario and toolbox pages announced by this installation.
-export async function discoverEditor(dir) {
+export async function discoverEditor(dir,previousSession) {
+  const session=previousSession||await recordSession(dir);
   let port, targets;
   try {
-    const raw = (await readFile(join(dir, 'remote_debugging_port.txt'), 'utf8')).trim();
+    const raw = (await readFile(join(session?.cwd||dir, 'remote_debugging_port.txt'), 'utf8')).trim();
     if (!/^\d{1,5}$/.test(raw) || +raw < 1024 || +raw > 65535) throw Error('port');
     port = +raw;
     const r = await fetch('http://127.0.0.1:' + port + '/json/list', {
@@ -69,24 +71,25 @@ export async function discoverEditor(dir) {
   } catch {
     throw Error('Нет соединения с редактором BAS ' + basename(dir) + '. ' + offline);
   }
-  return {identity:scenarioSocket(targets,port),targets,port};
+  return {identity:scenarioSocket(targets,port),targets,port,session};
 }
 
-export async function connect({onEvent,onClose,dir}={}) {
+export async function connect({onEvent,onClose,dir,previousSession}={}) {
   dir??=await runtime();
-  const {identity,targets,port}=await discoverEditor(dir);
+  const {identity,targets,port,session}=await discoverEditor(dir,previousSession);
   const control = await channel(identity, onEvent, onClose);
   const evaluate = async (expression,timeout) => {
     const result = await control.call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true},undefined,timeout);
     return result.result.value;
   };
   return {
-    version:basename(dir), dir, port, identity, close:control.close,
-    request(op,input={},timeout=12000) {
+    version:basename(dir), dir, port, identity, session, close:control.close,
+    async request(op,input={},timeout=12000) {
+      input=asWorking(input,session);
       const expression = '(' + editorRequest.toString() + ')(' + JSON.stringify(op) + ',JSON.parse(' +
         JSON.stringify(JSON.stringify(input)) + ')' + (op==='native' ?
           ','+[nativeBatch,liveNative,routeNext].map(fn=>fn.toString()).join(',') : '') + ')';
-      return evaluate(expression,timeout);
+      return asSource(await evaluate(expression,timeout),session);
     },
     async form(input) {
       const toolbox = await channel(viewSocket(targets,port,'toolbox'));
@@ -97,6 +100,7 @@ export async function connect({onEvent,onClose,dir}={}) {
       } finally { toolbox.close(); }
     },
     async observer(op, project, name) {
+      project=asWorking({project},session).project;
       if (op === 'start') await control.call('Runtime.addBinding',{name});
       try { return await evaluate(controlExpression(op,project,name),6000); }
       finally { if (op === 'stop') await control.call('Runtime.removeBinding',{name}).catch(()=>{}); }

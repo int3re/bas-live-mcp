@@ -3,6 +3,7 @@ import {readFile} from 'node:fs/promises';
 import {basename,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {connect,runtime} from './connection.mjs';
+import {recordSession} from './record-session.mjs';
 
 const script=fileURLToPath(new URL('./bas-dialog.ps1',import.meta.url));
 const prompts=[
@@ -18,6 +19,12 @@ export const dialogChoices=['restart','continue_without_restart'];
 export const dialogIdPattern=/^[a-f0-9]{64}$/;
 
 export function describeDialog(result) {
+  if (result?.state==='resource_input' && Number.isSafeInteger(result.pid) && result.pid>0) {
+    return {state:'resource_input',basPid:result.pid,blocked:true,dialogCheck:'blocked',busy:true,running:false,canEditNative:false,
+      dialog:{kind:'resource_input',pid:result.pid,message:'BAS ожидает настройки ресурсов проекта',
+        buttons:['OK','Cancel'],requiresUserChoice:true,resourceId:result.resourceId},
+      next:'wait_for_resource_confirmation',reconnectState:'waiting_for_resources'};
+  }
   if (result?.state!=='candidate' || !Number.isSafeInteger(result.pid) || result.pid<1 || !Array.isArray(result.hits)) {
     const state=['clear','ambiguous'].includes(result?.state)?result.state:'unavailable';
     const gate={blocked:state==='clear'?false:null,dialog:null,dialogCheck:state};
@@ -115,7 +122,8 @@ function startReader(exe) {
 async function queryDialog(dir,pid,action) {
   if (process.platform!=='win32') return unavailable;
   const exe=join(dir,'BrowserAutomationStudio.exe');
-  const port=Number(await readFile(join(dir,'remote_debugging_port.txt'),'utf8').catch(()=>0));
+  const session=await recordSession(dir);
+  const port=Number(await readFile(join(session?.cwd||dir,'remote_debugging_port.txt'),'utf8').catch(()=>0));
   const check=async()=>{
     if (reader?.exe!==exe) {
       stopDialogReader();
@@ -131,6 +139,14 @@ export async function probeDialog(dir,pid=0) {
   return describeDialog(await queryDialog(dir,pid));
 }
 
+export async function confirmResourceInput(dir,dialog) {
+  const session=await recordSession(dir);
+  if (!session || session.pid!==dialog?.pid || !dialogIdPattern.test(dialog.resourceId)) return 'not_started';
+  const reply=await queryDialog(dir,session.pid,{confirmResources:true,resourceId:dialog.resourceId});
+  if (reply.state==='invoked') return 'invoked';
+  return ['unavailable','result_unknown'].includes(reply.state)?'result_unknown':'not_started';
+}
+
 export async function invokeDialog(dir,{dialogId,choice}) {
   if (!dialogIdPattern.test(dialogId) || !dialogChoices.includes(choice)) throw Error('Неверные параметры окна BAS.');
   // Resolve the installation again, including ambiguity checks. Never retry
@@ -143,11 +159,20 @@ export async function invokeDialog(dir,{dialogId,choice}) {
 
 export async function editorGate({dir,pid,probe=probeDialog}={}) {
   dir??=await runtime();
-  return {runtime:basename(dir),...await probe(dir,pid)};
+  const gate={runtime:basename(dir),...await probe(dir,pid)};
+  if (gate.dialog?.pid && probe===probeDialog) {
+    const session=await recordSession(dir);
+    if (session?.pid===gate.dialog.pid) {
+      gate.project=session.source;
+      gate.expectedProject=session.source;
+      gate.workingProject=session.working;
+    }
+  }
+  return gate;
 }
 
 export function blockedStatus(gate,{connected=false}={}) {
-  return {...gate,connected,editorReady:false};
+  return {...gate,connected:gate.state==='resource_input'?false:connected,editorReady:false};
 }
 
 // Check before touching the editor socket. A native prompt can appear before

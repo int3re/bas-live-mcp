@@ -3,6 +3,7 @@ import { lstat, open, realpath } from 'node:fs/promises';
 import { basename, dirname, join, normalize } from 'node:path';
 import { spawn } from 'node:child_process';
 import { runtime } from './connection.mjs';
+import {bindRecord,recordSession} from './record-session.mjs';
 
 const same = (a,b) => normalize(a).toLowerCase() === normalize(b).toLowerCase();
 const conflict = 'Файл XML изменён или недоступен. Сверьте его с редактором перед повторным сохранением.';
@@ -73,6 +74,16 @@ function FileHash($stream) {
   try { return [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','').ToLowerInvariant() }
   finally { $sha.Dispose() }
 }
+# Record mode may omit an embedded module from the Studio snapshot. Retain
+# missing modules and restore the original defaults for environment inputs.
+function ReadProject($stream) {
+  $doc = [Xml.XmlDocument]::new()
+  $doc.PreserveWhitespace = $true
+  $doc.XmlResolver = $null
+  $stream.Position = 0
+  $doc.Load($stream)
+  return $doc
+}
 $phase = 2
 try {
   $p = $env:BAS_SAVE_TARGET
@@ -90,11 +101,43 @@ try {
   $phase = 4
   if ((FileHash $source) -cne $env:BAS_SAVE_OLD -or (FileHash $saved) -cne $env:BAS_SAVE_NEW) { throw 'changed' }
   $phase = 5
-  $stage = [IO.File]::Open($tmp,'CreateNew','Write','None')
+  $retained = 0
+  $restored = 0
+  if ($env:BAS_SAVE_RECORD -eq '1') {
+    # Both streams have already passed CheckXml with DTD processing disabled.
+    $original = ReadProject $source
+    $draft = ReadProject $saved
+    $modules = $draft.DocumentElement.SelectSingleNode('Modules')
+    foreach ($item in $original.DocumentElement.SelectNodes('Modules/Module')) {
+      $name = $item.GetAttribute('Name')
+      if (!$modules -or !$name) { throw 'modules' }
+      if (!@($modules.SelectNodes('Module') | Where-Object { $_.GetAttribute('Name') -ceq $name }).Count) {
+        [void]$modules.AppendChild($draft.ImportNode($item,$true))
+        $retained++
+      }
+    }
+    foreach ($key in ($env:BAS_SAVE_KEYS -split ',')) {
+      if (!$key) { continue }
+      if ($key -cnotmatch '^[A-Za-z_][A-Za-z0-9_]*$') { throw 'key' }
+      $path = "ModelList/Model[Name='$key']/Value"
+      $old = $original.DocumentElement.SelectNodes($path)
+      $new = $draft.DocumentElement.SelectNodes($path)
+      if ($old.Count -ne 1 -or $new.Count -ne 1) { throw 'resource' }
+      [void]$new[0].ParentNode.ReplaceChild($draft.ImportNode($old[0],$true),$new[0])
+      $restored++
+    }
+  }
+  $stage = [IO.File]::Open($tmp,'CreateNew','ReadWrite','None')
   $created = $true
-  try { $saved.Position = 0; $saved.CopyTo($stage); $stage.Flush($true) }
-  finally { $stage.Dispose() }
-  [Console]::WriteLine('ready')
+  try {
+    if ($retained -or $restored) { $draft.Save($stage) }
+    else { $saved.Position = 0; $saved.CopyTo($stage) }
+    $stage.Flush($true)
+    CheckXml $stage
+    $digest = FileHash $stage
+    if (!$retained -and !$restored -and $digest -cne $env:BAS_SAVE_NEW) { throw 'changed' }
+  } finally { $stage.Dispose() }
+  [Console]::WriteLine("ready $digest $retained $restored")
   if ([Console]::ReadLine() -cne 'commit') { throw 'cancelled' }
   $phase = 4
   AssertLocal $p
@@ -104,7 +147,7 @@ try {
   try { if ((FileHash $check) -cne $env:BAS_SAVE_OLD) { throw 'changed' } }
   finally { $check.Dispose() }
   $check = [IO.File]::OpenRead($tmp)
-  try { if ((FileHash $check) -cne $env:BAS_SAVE_NEW) { throw 'changed' } }
+  try { if ((FileHash $check) -cne $digest) { throw 'changed' } }
   finally { $check.Dispose() }
   $phase = 6
   [IO.File]::Replace($tmp,$p,$previous,$false)
@@ -128,11 +171,14 @@ async function commit(env,verify) {
     child.once('close',code=>resolve(code));
   });
   child.stdin.on('error',()=>{}); // A helper that has already refused the commit may close stdin first.
+  let prepared;
   try {
     let output = '';
     for await (const part of child.stdout) {
       output += part;
-      if (output.trim() === 'ready' && !child.stdin.writableEnded) {
+      const match=/^ready ([a-f0-9]{64}) (\d+) (\d+)\r?\n$/.exec(output);
+      if (match && !child.stdin.writableEnded) {
+        prepared={next:match[1],retainedModules:+match[2],restoredDefaults:+match[3]};
         await verify();
         child.stdin.end('commit\n');
       }
@@ -145,7 +191,8 @@ async function commit(env,verify) {
   if (code === 2) throw Error('XML занят, расположен на сетевом диске или недоступен для записи.');
   if (code === 3) throw Error('Исходник или снимок не является корректным XML-проектом BAS.');
   if (code === 4) throw Error(conflict);
-  if (code !== 0) throw Error('BAS не подтвердил замену XML. Проверьте исходник и резервную копию ' + env.BAS_SAVE_PREVIOUS);
+  if (code !== 0 || !prepared) throw Error('BAS не подтвердил замену XML. Проверьте исходник и резервную копию ' + env.BAS_SAVE_PREVIOUS);
+  return prepared;
 }
 
 export async function saveProject(c,{project,revision,diskStamp}) {
@@ -153,31 +200,39 @@ export async function saveProject(c,{project,revision,diskStamp}) {
     if (!revision || state?.project !== project || state.revision !== revision || state.busy !== false)
       throw Error('Проект, его версия или состояние BAS изменились. Перечитайте bas_read.');
   }
-  verify(await c.request('status'));
-  if (!/^[a-f0-9]{64}$/.test(diskStamp) || await projectStamp(project) !== diskStamp) throw Error(conflict);
+  const initial=await c.request('status');
+  verify(initial);
+  const session=c.session && initial.workingProject && same(initial.workingProject,c.session.working)?c.session:null;
+  if ((session && session.sourceStamp!==diskStamp) || !/^[a-f0-9]{64}$/.test(diskStamp) ||
+      await projectStamp(project) !== diskStamp) throw Error(conflict);
   const target = await localXml(project);
   const snapshot = await c.request('backup',{project,revision},36000);
   verify(snapshot);
   verify(await c.request('status'));
   if (await projectStamp(project) !== diskStamp) throw Error(conflict);
   const backup = await localXml(snapshot.backup);
-  const root = join(await runtime(),'..','..','projectbackups');
+  const root = join(session?.cwd||await runtime(),'..','..','projectbackups');
   const prefix = basename(target).slice(0,-4) + '.';
   if (same(backup,target) || !same(dirname(dirname(backup)),root) ||
       !/^\d{4}\.\d{2}\.\d{2}$/.test(basename(dirname(backup))) ||
       !basename(backup).toLowerCase().startsWith(prefix.toLowerCase()) ||
       !/^\d{2}\.\d{2}\.\d{2}\.\d{3}\.xml$/i.test(basename(backup).slice(prefix.length)))
     throw Error('BAS вернул неожиданный путь снимка. Сохранение отменено.');
-  const next = await projectStamp(backup);
-  if (!next) throw Error('Не удалось проверить XML-снимок BAS.');
+  const snapshotStamp = await projectStamp(backup);
+  if (!snapshotStamp) throw Error('Не удалось проверить XML-снимок BAS.');
   const previous = target + '.' + randomUUID() + '.bak';
-  await commit({BAS_SAVE_TARGET:target,BAS_SAVE_SNAPSHOT:backup,BAS_SAVE_PREVIOUS:previous,
-    BAS_SAVE_OLD:diskStamp,BAS_SAVE_NEW:next},async()=>verify(await c.request('status')));
+  const {next,retainedModules,restoredDefaults}=await commit({
+    BAS_SAVE_TARGET:target,BAS_SAVE_SNAPSHOT:backup,BAS_SAVE_PREVIOUS:previous,
+    BAS_SAVE_RECORD:session?'1':'0',BAS_SAVE_KEYS:session?.protectedKeys?.join(',')||'',
+    BAS_SAVE_OLD:diskStamp,BAS_SAVE_NEW:snapshotStamp},async()=>verify(await c.request('status')));
   const old = createHash('sha256');
   const file = await open(previous,'r');
   try { for await (const chunk of file.createReadStream({autoClose:false})) old.update(chunk); }
   finally { await file.close(); }
   if (old.digest('hex') !== diskStamp || await projectStamp(project) !== next)
     throw Error('Проверка после записи не пройдена. Сверьте исходник и предыдущий файл ' + previous);
-  return {project, revision, diskStamp:next, previous:previous.replaceAll('\\','/'), backup:snapshot.backup};
+  if (session?.id && (await recordSession(c.dir))?.id===session.id)
+    await bindRecord(c.dir,{...session,sourceStamp:next},session.pid);
+  return {project, revision, diskStamp:next, previous:previous.replaceAll('\\','/'), backup:snapshot.backup,
+    ...(session?{retainedModules,restoredDefaults}:{})};
 }

@@ -1,6 +1,6 @@
 {
   "name": "bas-live-mcp",
-  "version": "1.18.0",
+  "version": "1.18.1",
   "private": true,
   "type": "module",
   "engines": {
@@ -11,6 +11,7 @@
     "autopilot:resume": "node autopilot.mjs --resume",
     "test": "node --test \"test/*.test.mjs\"",
     "test:live": "node live-check.mjs",
+    "test:record": "node record-open-check.mjs",
     "test:traffic": "node traffic-check.mjs",
     "test:runtime": "node runtime-check.mjs",
     "test:workers": "node worker-check.mjs --no-library",

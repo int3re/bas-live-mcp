@@ -5,7 +5,9 @@ $ProgressPreference = 'SilentlyContinue'
 [Console]::InputEncoding = [Text.UTF8Encoding]::new($false)
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 
-Add-Type -TypeDefinition @'
+Add-Type -AssemblyName Accessibility
+Add-Type -ReferencedAssemblies 'Accessibility' -TypeDefinition @'
+using Accessibility;
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
@@ -27,16 +29,64 @@ public static class BasDialogWindows {
         IntPtr owner = GetWindow(window, 4); // GW_OWNER
         return owner != IntPtr.Zero && OwnedBy(owner,pid) && !IsWindowEnabled(owner);
     }
-    public static bool BasTitle(IntPtr window) {
+    private static string Title(IntPtr window) {
         var title = new StringBuilder(128);
         GetWindowText(window, title, title.Capacity);
-        return title.ToString().Replace(" ","").Equals("BrowserAutomationStudio",StringComparison.OrdinalIgnoreCase);
+        return title.ToString().Replace(" ","").ToLowerInvariant();
+    }
+    public static bool BasTitle(IntPtr window) {
+        return Title(window)=="browserautomationstudio";
+    }
+    public static int ResourceTitle(IntPtr window) {
+        string name=Title(window);
+        if (name=="\u043f\u043e\u0436\u0430\u043b\u0443\u0439\u0441\u0442\u0430\u0432\u0432\u0435\u0434\u0438\u0442\u0435\u0440\u0435\u0441\u0443\u0440\u0441\u044b") return 0;
+        if (name=="pleasedefineresources" || name=="pleaseenterresources") return 1;
+        return -1;
+    }
+    // BAS 31.3.4 uses Qt 5.6. UIA can expose an empty descendant list.
+    // MSAA exposes the dialog button group even when UIA cannot see it.
+    [DllImport("oleacc.dll")] static extern int AccessibleObjectFromWindow(IntPtr hwnd, uint id, ref Guid iid,
+        [MarshalAs(UnmanagedType.Interface)] out IAccessible acc);
+    [DllImport("oleacc.dll")] static extern int AccessibleChildren(IAccessible parent,int start,int length,
+        [MarshalAs(UnmanagedType.LPArray, SizeParamIndex=2),Out] object[] children,out int count);
+    static IEnumerable<IAccessible> Children(IAccessible parent) {
+        int length=parent.accChildCount,count;
+        if(length<=0 || length>64) yield break;
+        var children=new object[length];
+        if(AccessibleChildren(parent,0,length,children,out count)<0) yield break;
+        for(int i=0;i<count;i++) if(children[i] is IAccessible) yield return (IAccessible)children[i];
+    }
+    public static bool ConfirmResources(IntPtr window,uint pid) {
+        IAccessible root,ok=null;
+        Guid iid=typeof(IAccessible).GUID;
+        if(ResourceTitle(window)<0 || AccessibleObjectFromWindow(window,0xfffffffc,ref iid,out root)!=0 ||
+           root==null || (int)root.get_accRole(0)!=18) return false;
+        foreach(var frame in Children(root)) {
+            if ((int)frame.get_accRole(0)!=10 || frame.accChildCount!=1) continue;
+            foreach(var group in Children(frame)) {
+                if ((int)group.get_accRole(0)!=20 || group.accChildCount!=2) continue;
+                bool cancel=false;
+                foreach(var button in Children(group)) {
+                    if ((int)button.get_accRole(0)!=43) continue;
+                    string label=button.get_accName(0);
+                    if (label=="OK Enter" || label=="OK") {
+                        if(ok!=null || ((int)button.get_accState(0)&0x8001)!=0) return false;
+                        ok=button;
+                    }
+                    if (label=="Cancel") cancel=true;
+                }
+                if (!cancel) return false;
+            }
+        }
+        if(ok==null || !OwnedBy(window,pid) || !IsWindowEnabled(window) || ResourceTitle(window)<0) return false;
+        ok.accDoDefaultAction(0);
+        return true;
     }
     public static List<IntPtr> Candidates(uint pid) {
         var result = new List<IntPtr>();
         EnumWindows(delegate(IntPtr window, IntPtr unused) {
             if (OwnedBy(window,pid) && IsWindowEnabled(window)) {
-                if (BasTitle(window) || Modal(window,pid)) result.Add(window);
+                if (BasTitle(window) || ResourceTitle(window)>=0 || Modal(window,pid)) result.Add(window);
             }
             return result.Count < 8;
         }, IntPtr.Zero);
@@ -70,6 +120,16 @@ function Find-BasPrompt($request) {
     foreach ($app in $apps) {
         foreach ($handle in [BasDialogWindows]::Candidates($app.Id)) {
             $modal = [BasDialogWindows]::Modal($handle,$app.Id)
+            $language = [BasDialogWindows]::ResourceTitle($handle)
+            if ($language -ge 0) {
+                $id = Get-DialogId $app $handle ('resource' + $language)
+                if ($request.confirmResources -and $request.pid -eq $app.Id -and $request.resourceId -ceq $id) {
+                    try {
+                        if ([BasDialogWindows]::ConfirmResources($handle,$app.Id)) { return @{state='invoked'} }
+                    } catch { return @{state='result_unknown'} }
+                }
+                return @{state='resource_input';pid=$app.Id;resourceId=$id}
+            }
             $hits = @()
             $buttons = @{}
             $text = ''

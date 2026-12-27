@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { withClient } from './client.mjs';
 
 const required = [
-  'bas_status', 'bas_dialog_action', 'bas_autopilot', 'bas_timeline', 'bas_runtime_check', 'bas_catalog', 'bas_native_schema', 'bas_native_action',
+  'bas_open', 'bas_status', 'bas_dialog_action', 'bas_autopilot', 'bas_timeline', 'bas_runtime_check', 'bas_catalog', 'bas_native_schema', 'bas_native_action',
   'bas_worker_prepare', 'bas_worker_schema', 'bas_worker_status',
   'bas_worker_read', 'bas_worker_action', 'bas_worker_batch', 'bas_worker_export'
 ];
@@ -122,7 +122,11 @@ try {
         process.exitCode = 2;
         return;
       }
-      if (status.connected !== true) throw Error();
+      if (!status.editorReady) {
+        console.error('Редактор BAS ещё не готов.',status.state,status.next);
+        process.exitCode = 2;
+        return;
+      }
       if (status.dialogCheck!=='clear') console.warn('Окна BAS проверить не удалось.',status.dialogCheck);
       console.log('Редактор BAS подключён, режим «Запись» доступен.');
     } catch {

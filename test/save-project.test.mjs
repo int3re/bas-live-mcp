@@ -60,6 +60,42 @@ windowsTest('bas_save commits a validated snapshot and keeps the previous XML by
   await assert.rejects(saveProject(c,input),/XML изменён/);
 });
 
+windowsTest('record save protects environment defaults and retains missing modules without modifying the snapshot',async t=>{
+  const {project,backup,input,c,state}=await fixture(t);
+  const model=value=>'<ModelList><Model><Name>FIELD</Name><Value>'+value+'</Value></Model></ModelList>';
+  const module='<Module Name="FixtureOnly" Installed="true"><![CDATA[archive]]></Module>';
+  const original=xml(1).replace('<Modules/>','<Modules>'+module+'</Modules>'+model('original'));
+  const snapshot=xml(2).replace('<Modules/>','<Modules/>'+model('sample-private-input'));
+  await writeFile(project,original);
+  await writeFile(backup,snapshot);
+  c.dir=process.env.BAS_RUNTIME;
+  state.workingProject=project+'.working.xml';
+  c.session={working:state.workingProject,cwd:c.dir,sourceStamp:sha(original),protectedKeys:['FIELD']};
+  input.diskStamp=sha(original);
+  const r=await saveProject(c,input);
+  const saved=await readFile(project,'utf8');
+  assert.equal(sha(saved),r.diskStamp);
+  assert.match(saved,/VAR_NUM=2/);
+  assert.ok(saved.includes(module));
+  assert.ok(saved.includes(model('original')));
+  assert.equal(r.retainedModules,1);
+  assert.equal(r.restoredDefaults,1);
+  assert.ok(!saved.includes('sample-private-input'));
+  assert.equal(await readFile(r.previous,'utf8'),original);
+  assert.equal(await readFile(backup,'utf8'),snapshot);
+});
+
+windowsTest('record save detects external changes even after bas_read has refreshed the disk stamp',async t=>{
+  const {project,input,c,state}=await fixture(t);
+  state.workingProject=project+'.working.xml';
+  c.session={working:state.workingProject,sourceStamp:input.diskStamp};
+  await writeFile(project,xml(3));
+  input.diskStamp=sha(xml(3));
+  await assert.rejects(saveProject(c,input),/XML изменён/);
+  assert.equal(await readFile(project,'utf8'),xml(3));
+  assert.ok(!c.calls.includes('backup'));
+});
+
 windowsTest('rejects mismatched project, stale revision, busy editor and changed disk before backup',async t=>{
   const {project,input,state,c,leftovers}=await fixture(t);
   await assert.rejects(saveProject(c,{...input,project:'wrong.xml'}),/Проект/);

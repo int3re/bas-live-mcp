@@ -6,7 +6,7 @@ export async function withClient(run) {
   const client = new Client({ name:'bas-check', version:'1.0.0' });
   const transport = new StdioClientTransport({
     command:process.execPath, args:[fileURLToPath(new URL('./server.mjs',import.meta.url))],
-    env:Object.fromEntries(['BAS_RUNTIME','BAS_AUTOPILOT_RUNTIME'].filter(k=>process.env[k]).map(k=>[k,process.env[k]]))
+    env:Object.fromEntries(Object.entries(process.env).filter(([k])=>/^(?:BAS_RUNTIME|BAS_AUTOPILOT_RUNTIME|BAS_RESOURCE_\w+)$/i.test(k)))
   });
   const call = async (name, args = {}) => {
     const r = await client.callTool({name, arguments:args});

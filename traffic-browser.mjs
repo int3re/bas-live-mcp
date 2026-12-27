@@ -14,7 +14,7 @@ $editor = @(Get-NetTCPConnection -LocalAddress '127.0.0.1' -LocalPort ([int]$env
 if ($editor.Count -ne 1) {throw 'No editor'}
 $worker = Get-Process -Id $editor[0].OwningProcess
 $dir = Split-Path -Parent $worker.Path
-if ($worker.Name -ne 'Worker' -or (Split-Path -Parent $dir) -ne $root -or (Split-Path -Leaf $dir) -notmatch '^Worker\.\d+$') {throw 'Unexpected worker'}
+if ($worker.Name -ne 'Worker' -or (Split-Path -Parent $dir) -notin @($root,$env:BAS_TRAFFIC_SESSION) -or (Split-Path -Leaf $dir) -notmatch '^Worker\.\d+$') {throw 'Unexpected worker'}
 $browser = @(Get-CimInstance Win32_Process -Filter ('ParentProcessId = ' + $worker.Id) | Where-Object { $_.ExecutablePath -eq (Join-Path $dir 'chrome\worker.exe') })
 if ($browser.Count -ne 1 -or $browser[0].CommandLine -notmatch '--remote-debugging-port[= ](\d+)(?:\s|$)') {throw 'No BAS browser'}
 $port = [int]$Matches[1]
@@ -34,7 +34,7 @@ export async function browserAddress(editor) {
   try {
     const executable=join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe');
     const {stdout}=await promisify(execFile)(executable,['-NoProfile','-NonInteractive','-Command',locate],{
-      env:{...process.env,BAS_TRAFFIC_DIR:editor.dir,BAS_TRAFFIC_PORT:String(editor.port)},
+      env:{...process.env,BAS_TRAFFIC_DIR:editor.dir,BAS_TRAFFIC_SESSION:editor.session?.cwd||editor.dir,BAS_TRAFFIC_PORT:String(editor.port)},
       windowsHide:true,timeout:12000,maxBuffer:16384
     });
     port=Number(stdout.trim());
