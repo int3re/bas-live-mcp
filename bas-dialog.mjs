@@ -18,9 +18,34 @@ const checkAgain='Дождитесь решения пользователя и 
 export const dialogChoices=['restart','continue_without_restart'];
 export const dialogIdPattern=/^[a-f0-9]{64}$/;
 
+export const studioActions=['run','stop','confirm_resources','cancel_resources','dismiss_report'];
+
+function controls(result,actions,id=result.controlId) {
+  const valid=typeof id==='string' && dialogIdPattern.test(id);
+  const name=result.projectName;
+  return {studioConnected:true,availableActions:valid?actions:[],...(valid?{controlId:id}:{}),
+    ...(typeof name==='string' && /^[^\\/:*?"<>|\x00-\x1f]{1,251}\.xml$/i.test(name)?{projectName:name}:{})};
+}
+
 export function describeDialog(result) {
+  if (Number.isSafeInteger(result?.pid) && result.pid>0 && dialogIdPattern.test(result.controlId)) {
+    if (result.state==='toolbar' && ['run','stop'].includes(result.action) && result.projectName) {
+      const running=result.action==='stop';
+      return {...controls(result,[result.action]),state:running?'running':'studio_ready',basPid:result.pid,
+        mode:running?'run':'studio',blocked:false,dialog:null,dialogCheck:'clear',busy:running,running,
+        connected:false,editorReady:false,canEditNative:false,next:running?'monitor_run':'ready_to_run'};
+    }
+    if (result.state==='run_report' && [result.successes,result.failures].every(n=>Number.isSafeInteger(n) && n>=0)) {
+      return {...controls(result,['dismiss_report']),state:'run_report',basPid:result.pid,mode:'run',blocked:true,
+        connected:false,editorReady:false,canEditNative:false,busy:false,running:false,dialogCheck:'blocked',
+        report:{successes:result.successes,failures:result.failures},
+        dialog:{kind:'run_report',pid:result.pid,message:'BAS завершил выполнение и показывает отчёт.',
+          buttons:['OK'],requiresUserChoice:true},next:'review_run_report'};
+    }
+  }
   if (result?.state==='resource_input' && Number.isSafeInteger(result.pid) && result.pid>0) {
-    return {state:'resource_input',basPid:result.pid,blocked:true,dialogCheck:'blocked',busy:true,running:false,canEditNative:false,
+    return {...controls(result,['confirm_resources','cancel_resources'],result.resourceId),
+      state:'resource_input',basPid:result.pid,blocked:true,dialogCheck:'blocked',busy:true,running:false,canEditNative:false,
       dialog:{kind:'resource_input',pid:result.pid,message:'BAS ожидает настройки ресурсов проекта',
         buttons:['OK','Cancel'],requiresUserChoice:true,resourceId:result.resourceId},
       next:'wait_for_resource_confirmation',reconnectState:'waiting_for_resources'};
@@ -91,7 +116,7 @@ function startReader(exe) {
   child.stdout.setEncoding('utf8');
   child.stdout.on('data',chunk=>{
     buffer+=chunk;
-    if (buffer.length>2048 || !pending) return close();
+    if (buffer.length>512*1024 || !pending) return close();
     if (!buffer.includes('\n')) return;
     let value;
     try { value=JSON.parse(buffer); } catch { return close(); }
@@ -139,12 +164,30 @@ export async function probeDialog(dir,pid=0) {
   return describeDialog(await queryDialog(dir,pid));
 }
 
-export async function confirmResourceInput(dir,dialog) {
-  const session=await recordSession(dir);
-  if (!session || session.pid!==dialog?.pid || !dialogIdPattern.test(dialog.resourceId)) return 'not_started';
-  const reply=await queryDialog(dir,session.pid,{confirmResources:true,resourceId:dialog.resourceId});
-  if (reply.state==='invoked') return 'invoked';
-  return ['unavailable','result_unknown'].includes(reply.state)?'result_unknown':'not_started';
+export async function formResources({controlId,offset=0,limit=60}) {
+  const result=await queryDialog(await runtime(),0,{readForm:true,controlId});
+  if (result.state!=='form' || result.controlId!==controlId || !Array.isArray(result.form?.fields) ||
+      !Array.isArray(result.form.sections))
+    throw Error('Форма изменилась или её структура не распознана. Сверьте bas_status. Схема сохранённого XML доступна по project.');
+  const {sections,fields}=result.form;
+  const end=offset+limit;
+  return {source:'form',basPid:result.pid,controlId,sections,total:fields.length,
+    fields:fields.slice(offset,end),nextOffset:end<fields.length?end:null};
+}
+
+export async function probeStudio(dir) {
+  return describeDialog(await queryDialog(dir,0,{studio:true}));
+}
+
+// Read again in the Windows helper immediately before invoking the single
+// allowed control. A timeout after dispatch must never trigger a second click.
+export async function invokeStudio(dir,status,action) {
+  if (!studioActions.includes(action) || !status.availableActions?.includes(action) ||
+      !dialogIdPattern.test(status.controlId) || !status.basPid) return 'not_started';
+  const reply=await queryDialog(dir,0,{studio:true,studioAction:action,targetPid:status.basPid,
+    controlId:status.controlId,projectName:status.projectName});
+  if (reply.state==='invoked' && reply.controlId===status.controlId) return 'invoked';
+  return ['unavailable','result_unknown','invoked'].includes(reply.state)?'result_unknown':'not_started';
 }
 
 export async function invokeDialog(dir,{dialogId,choice}) {
@@ -160,9 +203,11 @@ export async function invokeDialog(dir,{dialogId,choice}) {
 export async function editorGate({dir,pid,probe=probeDialog}={}) {
   dir??=await runtime();
   const gate={runtime:basename(dir),...await probe(dir,pid)};
-  if (gate.dialog?.pid && probe===probeDialog) {
+  if ((gate.dialog?.pid || gate.studioConnected) && (probe===probeDialog || probe===probeStudio)) {
     const session=await recordSession(dir);
-    if (session?.pid===gate.dialog.pid) {
+    if (session && session.pid===(gate.dialog?.pid||gate.basPid) &&
+        (!gate.projectName || basename(session.working).toLowerCase()===gate.projectName.toLowerCase())) {
+      if (gate.state==='resource_input') gate.mode=session.mode;
       gate.project=session.source;
       gate.expectedProject=session.source;
       gate.workingProject=session.working;

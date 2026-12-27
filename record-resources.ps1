@@ -1,10 +1,11 @@
 # Windows PowerShell. Values are read only from stdin or a dedicated environment
 # variable. No command-line values, echo, transcript output or exception details.
+param([switch]$Describe)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Console]::InputEncoding = [Text.UTF8Encoding]::new($false)
 try {
-    $values = ConvertFrom-Json -InputObject ([Console]::In.ReadToEnd())
+    if (!$Describe) { $values = ConvertFrom-Json -InputObject ([Console]::In.ReadToEnd()) }
     $file = $env:BAS_RECORD_COPY
     $settings = [Xml.XmlReaderSettings]::new()
     $settings.DtdProcessing = [Xml.DtdProcessing]::Prohibit
@@ -15,8 +16,37 @@ try {
     $reader = [Xml.XmlReader]::Create($file,$settings)
     try { $xml.Load($reader) } finally { $reader.Dispose() }
     $lists = $xml.SelectNodes('/BrowserAutomationStudioProject/ModelList')
-    if ($lists.Count -ne 1) { exit 2 }
-    $models = $lists[0].SelectNodes('Model')
+    if ($lists.Count -gt 1 -or (!$Describe -and $lists.Count -ne 1)) { exit 2 }
+    $models = $xml.SelectNodes('/BrowserAutomationStudioProject/ModelList/Model')
+    if ($Describe) {
+        # Only schema metadata. Never serialize Value, Defaults, Hint or Script.
+        [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+        function Label($node) {
+            if (!$node) { return '' }
+            foreach ($lang in @('ru','en')) {
+                $text=$node.GetAttribute($lang)
+                if ($text) { return $text.Substring(0,[Math]::Min(512,$text.Length)) }
+            }
+            return ''
+        }
+        $items=@(foreach ($model in $models) {
+            $type=$model.SelectSingleNode('Type').InnerText
+            $row=@{name=$model.SelectSingleNode('Name').InnerText;type=$type;
+                section=(Label $model.SelectSingleNode('SectionName'));label=(Label $model.SelectSingleNode('Description'));
+                advanced=($model.IsAdvanced -eq '1');visible=($model.Visible -ne '0');enabled=($model.Enabled -ne '0')}
+            if ($type -ceq 'FixedInteger') {
+                if ($model.MinValue) { $row.min=[int]$model.MinValue }
+                if ($model.MaxValue) { $row.max=[int]$model.MaxValue }
+            }
+            if ($type -ceq 'FixedString') {
+                $row.multiline=($model.MultiLine -eq '1')
+                $row.required=($model.NotEmpty -eq '1')
+            }
+            $row
+        })
+        [Console]::WriteLine((ConvertTo-Json -InputObject $items -Depth 3 -Compress))
+        exit 0
+    }
     foreach ($pair in $values.PSObject.Properties) {
         $key = $pair.Name
         $matchesByName = @($models | Where-Object { $_.SelectSingleNode('Name').InnerText -ceq $key })

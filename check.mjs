@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { withClient } from './client.mjs';
 
 const required = [
-  'bas_open', 'bas_status', 'bas_dialog_action', 'bas_autopilot', 'bas_timeline', 'bas_runtime_check', 'bas_catalog', 'bas_native_schema', 'bas_native_action',
+  'bas_open', 'bas_studio', 'bas_resources', 'bas_status', 'bas_dialog_action', 'bas_autopilot', 'bas_timeline', 'bas_runtime_check', 'bas_catalog', 'bas_native_schema', 'bas_native_action',
   'bas_worker_prepare', 'bas_worker_schema', 'bas_worker_status',
   'bas_worker_read', 'bas_worker_action', 'bas_worker_batch', 'bas_worker_export'
 ];
@@ -115,6 +115,10 @@ try {
     // The full status includes the user's project path and editor state.
     try {
       const status = await call('bas_status');
+      if (status.studioConnected) {
+        console.log('Studio доступна без «Записи».',status.state,status.availableActions?.join(', '));
+        return;
+      }
       if (status.blocked) {
         console.error('BAS ожидает выбора.',status.dialog.message);
         if (status.dialog.buttons.length) console.error(status.dialog.buttons.join(' / '));
@@ -130,7 +134,7 @@ try {
       if (status.dialogCheck!=='clear') console.warn('Окна BAS проверить не удалось.',status.dialogCheck);
       console.log('Редактор BAS подключён, режим «Запись» доступен.');
     } catch {
-      console.error('bas_status недоступен. Для проверки редактора включите «Запись» в одном окне BAS.');
+      console.error('bas_status недоступен. Проверьте установку и открытые окна BAS.');
       process.exitCode = 2;
     }
   });

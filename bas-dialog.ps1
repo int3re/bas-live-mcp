@@ -6,13 +6,13 @@ $ProgressPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 
 Add-Type -AssemblyName Accessibility
-Add-Type -ReferencedAssemblies 'Accessibility' -TypeDefinition @'
+$dialogSource = @'
 using Accessibility;
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
-public static class BasDialogWindows {
+public static partial class BasDialogWindows {
     private delegate bool Visitor(IntPtr window, IntPtr data);
     [DllImport("user32.dll")] private static extern bool EnumWindows(Visitor callback, IntPtr data);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
@@ -49,23 +49,22 @@ public static class BasDialogWindows {
         [MarshalAs(UnmanagedType.Interface)] out IAccessible acc);
     [DllImport("oleacc.dll")] static extern int AccessibleChildren(IAccessible parent,int start,int length,
         [MarshalAs(UnmanagedType.LPArray, SizeParamIndex=2),Out] object[] children,out int count);
-    static IEnumerable<IAccessible> Children(IAccessible parent) {
+    static IEnumerable<IAccessible> Children(IAccessible parent,int max=64) {
         int length=parent.accChildCount,count;
-        if(length<=0 || length>64) yield break;
+        if(length<=0 || length>max) yield break;
         var children=new object[length];
         if(AccessibleChildren(parent,0,length,children,out count)<0) yield break;
         for(int i=0;i<count;i++) if(children[i] is IAccessible) yield return (IAccessible)children[i];
     }
-    public static bool ConfirmResources(IntPtr window,uint pid) {
-        IAccessible root,ok=null;
-        Guid iid=typeof(IAccessible).GUID;
-        if(ResourceTitle(window)<0 || AccessibleObjectFromWindow(window,0xfffffffc,ref iid,out root)!=0 ||
-           root==null || (int)root.get_accRole(0)!=18) return false;
+    public static bool AnswerResources(IntPtr window,uint pid,bool accept) {
+        if(ResourceTitle(window)<0) return false;
+        IAccessible root=Root(window,18),ok=null,cancel=null;
+        if(root==null) return false;
         foreach(var frame in Children(root)) {
             if ((int)frame.get_accRole(0)!=10 || frame.accChildCount!=1) continue;
             foreach(var group in Children(frame)) {
                 if ((int)group.get_accRole(0)!=20 || group.accChildCount!=2) continue;
-                bool cancel=false;
+                if(ok!=null || cancel!=null) return false;
                 foreach(var button in Children(group)) {
                     if ((int)button.get_accRole(0)!=43) continue;
                     string label=button.get_accName(0);
@@ -73,13 +72,14 @@ public static class BasDialogWindows {
                         if(ok!=null || ((int)button.get_accState(0)&0x8001)!=0) return false;
                         ok=button;
                     }
-                    if (label=="Cancel") cancel=true;
+                    if (label=="Cancel" && Available(button)) cancel=button;
                 }
-                if (!cancel) return false;
+                if (cancel==null || ok==null) return false;
             }
         }
-        if(ok==null || !OwnedBy(window,pid) || !IsWindowEnabled(window) || ResourceTitle(window)<0) return false;
-        ok.accDoDefaultAction(0);
+        var selected=accept?ok:cancel;
+        if(!Available(selected) || !OwnedBy(window,pid) || !IsWindowEnabled(window) || ResourceTitle(window)<0) return false;
+        selected.accDoDefaultAction(0);
         return true;
     }
     public static List<IntPtr> Candidates(uint pid) {
@@ -94,6 +94,8 @@ public static class BasDialogWindows {
     }
 }
 '@
+$studioSource=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'studio-windows.cs') -Raw -Encoding utf8
+Add-Type -ReferencedAssemblies 'Accessibility' -TypeDefinition ($dialogSource + [Environment]::NewLine + $studioSource)
 
 function Normalize-Label([string]$label) {
     return ($label -replace '[&\s\u200B\u00AD]','').ToLowerInvariant()
@@ -122,13 +124,39 @@ function Find-BasPrompt($request) {
             $modal = [BasDialogWindows]::Modal($handle,$app.Id)
             $language = [BasDialogWindows]::ResourceTitle($handle)
             if ($language -ge 0) {
-                $id = Get-DialogId $app $handle ('resource' + $language)
-                if ($request.confirmResources -and $request.pid -eq $app.Id -and $request.resourceId -ceq $id) {
+                $file=[BasDialogWindows]::ProjectFile($app.Id)
+                $id = Get-DialogId $app $handle ('resource/'+$language+'/'+$file)
+                if ($request.readForm -and $request.controlId -ceq $id) {
+                    $form=[BasDialogWindows]::ReadForm($handle,$app.Id)
+                    if ($form) { return @{state='form';pid=$app.Id;controlId=$id;form=$form} }
+                    return @{state='unrecognized_form'}
+                }
+                $answer=$request.studioAction
+                if ($answer -in @('confirm_resources','cancel_resources') -and $request.targetPid -eq $app.Id -and
+                    $request.controlId -ceq $id -and [string]$request.projectName -ceq [string]$file) {
                     try {
-                        if ([BasDialogWindows]::ConfirmResources($handle,$app.Id)) { return @{state='invoked'} }
+                        if ([BasDialogWindows]::AnswerResources($handle,$app.Id,($answer -eq 'confirm_resources'))) {
+                            return @{state='invoked';controlId=$id}
+                        }
                     } catch { return @{state='result_unknown'} }
                 }
-                return @{state='resource_input';pid=$app.Id;resourceId=$id}
+                return @{state='resource_input';pid=$app.Id;resourceId=$id;projectName=$file}
+            }
+            if ($modal -and [BasDialogWindows]::ReportTitle($handle)) {
+                $summary=[BasDialogWindows]::Report($handle,$app.Id,$false)
+                if ($null -ne $summary) {
+                    $file=[BasDialogWindows]::ProjectFile($app.Id)
+                    $id=Get-DialogId $app $handle ('report/'+$file)
+                    if ($request.studioAction -eq 'dismiss_report' -and $request.targetPid -eq $app.Id -and
+                        $request.controlId -ceq $id -and [string]$request.projectName -ceq [string]$file) {
+                        try {
+                            if ($null -ne [BasDialogWindows]::Report($handle,$app.Id,$true)) {
+                                return @{state='invoked';controlId=$id}
+                            }
+                        } catch { return @{state='result_unknown'} }
+                    }
+                    return @{state='run_report';pid=$app.Id;controlId=$id;projectName=$file;successes=$summary[0];failures=$summary[1]}
+                }
             }
             $hits = @()
             $buttons = @{}
@@ -207,6 +235,23 @@ function Find-BasPrompt($request) {
             }
         }
     }
+    if ($apps.Count -eq 1 -and $request.studio) {
+        $app=$apps[0]
+        $handle=[BasDialogWindows]::ProjectWindow($app.Id)
+        $bar=[BasDialogWindows]::ReadToolbar($handle,$app.Id)
+        if ($bar) {
+            $id=Get-DialogId $app $handle ('toolbar/'+$bar.Action+'/'+$bar.Name)
+            if ($request.targetPid -eq $app.Id -and $request.studioAction -ceq $bar.Action -and
+                $request.controlId -ceq $id -and $request.projectName -ceq $bar.Name) {
+                try {
+                    if ([BasDialogWindows]::InvokeToolbar($handle,$app.Id,$bar.Name,$bar.Action)) {
+                        return @{state='invoked';controlId=$id}
+                    }
+                } catch { return @{state='result_unknown'} }
+            }
+            return @{state='toolbar';pid=$app.Id;controlId=$id;projectName=$bar.Name;action=$bar.Action}
+        }
+    }
     if ($apps.Count -eq 1) { return @{state='clear';pid=$apps[0].Id} }
     return @{state='clear'}
 }
@@ -215,6 +260,6 @@ while ($null -ne ($line = [Console]::ReadLine())) {
     try {
         $request = ConvertFrom-Json -InputObject $line
         $result = Find-BasPrompt $request
-        [Console]::WriteLine((ConvertTo-Json -Compress -InputObject $result))
+        [Console]::WriteLine((ConvertTo-Json -Depth 6 -Compress -InputObject $result))
     } catch { [Console]::WriteLine('{"state":"unavailable"}') }
 }

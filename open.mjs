@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { once } from 'node:events';
 import { runtime } from './connection.mjs';
-import {recordConnection,editorGate,blockedStatus,confirmResourceInput} from './bas-dialog.mjs';
+import {recordConnection,editorGate,blockedStatus,probeStudio,invokeStudio,studioActions,dialogIdPattern} from './bas-dialog.mjs';
 import {bindRecord,prepareRecord,recordSession,samePath} from './record-session.mjs';
 
 const home = fileURLToPath(new URL('.',import.meta.url));
@@ -91,6 +91,12 @@ export function waitingState(gate,session) {
 
 export async function recordStatus(dir) {
   dir??=await runtime();
+  // The Studio toolbar is available before the scenario DevTools socket exists.
+  // Its Record "close editor" button is deliberately excluded from Run/Stop.
+  const gate=await editorGate({dir,probe:probeStudio});
+  if (gate.blocked) return blockedStatus(gate);
+  if (gate.studioConnected) return gate;
+  if (gate.dialogCheck==='clear' && !gate.basPid) return waitingState(gate);
   let active;
   try { active=await current({dir}); }
   catch(e) {
@@ -101,7 +107,7 @@ export async function recordStatus(dir) {
   }
   if (active?.blocked) return active;
   if (active?.project && active.revision) {
-    return {...active,state:'ready',connected:true,editorReady:true,reconnectState:'ready'};
+    return {...active,state:'ready',mode:'record',connected:true,editorReady:true,reconnectState:'ready'};
   }
   return waitingState(await editorGate({dir}),await recordSession(dir));
 }
@@ -127,61 +133,119 @@ function watchRecord(dir,session) {
   setTimeout(check,900).unref();
 }
 
-export async function openProject(file,{resources,confirmResources=false,waitForEditor=false}={}) {
+// Require the control advertised by the latest read. No coordinate, key,
+// user-supplied caption or executable path is accepted by the Windows helper.
+export async function dispatchStudio(dir,{controlId,action},
+  {read=recordStatus,invoke=invokeStudio,sleep=delay,now=Date.now,timeout=12000}={}) {
+  if (!studioActions.includes(action) || !dialogIdPattern.test(controlId))
+    throw Error('Неверная команда BAS или controlId.');
+  const before=await read(dir);
+  if (!before.basPid || before.controlId!==controlId || !before.availableActions?.includes(action))
+    throw Error('Состояние BAS изменилось. Команда не отправлена. Сверьте bas_status и availableActions.');
+  const operationState=await invoke(dir,before,action);
+  const result=state=>({...state,operation:action,operationState});
+  if (operationState!=='invoked') return result(before);
+  const until=now()+timeout;
+  let state=before;
+  do {
+    await sleep(220);
+    try { state=await read(dir); } catch { continue; }
+    if (!state.basPid || state.basPid!==before.basPid || state.state==='unknown') break;
+    if (state.controlId===controlId || state.state==='starting') continue;
+    if (action==='run' && state.state==='studio_ready') continue;
+    if (action==='stop' && state.running) continue;
+    return result(state);
+  } while (now()<until);
+  return {...result(state),transitionPending:true,next:'check_bas_status'};
+}
+
+export async function controlStudio(input) {
+  const dir=await runtime();
+  return withLaunchLock(async()=>{
+    const result=await dispatchStudio(dir,input);
+    if (result.state==='resource_input' && result.operationState==='invoked' && input.action==='run') {
+      const session=await recordSession(dir);
+      if (session?.pid===result.basPid && samePath(result.workingProject,session.working)) {
+        await bindRecord(dir,{...session,mode:'run'},session.pid);
+      }
+      result.mode='run';
+    }
+    return result;
+  });
+}
+
+export async function openProject(file,{mode='record',resources,confirmResources=false,waitForEditor=false}={}) {
+  if (!['record','studio','run'].includes(mode)) throw Error('Недопустимый режим BAS.');
+  if (mode!=='record' && waitForEditor) throw Error('waitForEditor применяется только в режиме record.');
+  if (mode==='studio' && confirmResources) throw Error('Режим studio только открывает проект.');
+  if (mode==='run' && !file) throw Error('Для запуска укажите полный путь к XML.');
   const dir=await runtime();
   const project=await selectProject(dir,file);
   return withLaunchLock(async()=>{
     let status=await recordStatus(dir),session=await recordSession(dir);
-    let launched=false,confirmation;
+    let launched=false,confirmation,runAction;
     const finish=state=>{
       const match=samePath(project,state.project);
-      if (!state.editorReady && match) watchRecord(dir,session);
-      return {...state,opened:launched && state.editorReady,launchRequested:launched,
-        ...(state.project?{projectMatches:match}:{}),
+      if (mode==='record' && !state.editorReady && match && session?.mode==='record') watchRecord(dir,session);
+      return {...state,opened:launched && match && (state.editorReady || state.studioConnected===true && state.state!=='resource_input'),
+        launchRequested:launched,projectMatches:match,
         ...(resources?{resourcesApplied:launched}:{}),
+        ...(runAction?{runAction}:{}),
         ...(confirmation?{resourceConfirmation:confirmation}:{})};
     };
     if (status.editorReady && !samePath(project,status.project))
       throw Error('Уже открыт другой редактор. Сохраните изменения и завершите запись в BAS перед переключением.');
     if (status.state==='disconnected') {
-      const prepared=await prepareRecord(dir,project,resources);
+      const prepared={...await prepareRecord(dir,project,resources),mode};
       // A manual launch might have raced the file copy. Do not start a second Studio.
       const gate=await editorGate({dir});
       if (gate.dialogCheck!=='clear' || gate.basPid) return finish(await recordStatus(dir));
       const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!/^BAS_RESOURCE_/i.test(key)));
-      const child=spawn(join(dir,'BrowserAutomationStudio.exe'),['--autostart-record','--notasksingleinstance'],
+      const args=mode==='record'?['--autostart-record','--notasksingleinstance']:['--notasksingleinstance'];
+      const child=spawn(join(dir,'BrowserAutomationStudio.exe'),args,
         {cwd:prepared.cwd,stdio:'ignore',detached:true,shell:false,env});
       await once(child,'spawn');
       child.unref();
       session={...prepared,pid:child.pid};
       await bindRecord(dir,prepared,child.pid);
       launched=true;
-    } else if (!session || !samePath(project,session.source) || status.editorReady || resources) return finish(status);
+    } else if (!session || !samePath(project,session.source) || status.editorReady || resources ||
+               mode==='studio' || mode!==session.mode) return finish(status);
 
     const until=Date.now()+30000;
+    let poll=launched;
     do {
-      if (launched || confirmation || status.state==='starting') {
-        await delay(400);
+      if (poll) {
+        await delay(350);
         status=await recordStatus(dir);
       }
-      if (status.editorReady) {
+      poll=true;
+      if (status.basPid && status.basPid!==session.pid) return finish(status);
+      if (status.editorReady || status.studioConnected) {
         if (!samePath(status.workingProject,session.working) || !samePath(status.project,project))
           throw Error('Открыт другой проект. Сверьте bas_status.');
-        return finish(status);
       }
-      if (status.dialog?.kind==='resource_input') {
-        if (!confirmation && confirmResources && samePath(status.workingProject,session.working)) {
-          confirmation=await confirmResourceInput(dir,status.dialog);
-          if (confirmation!=='invoked') return finish(status);
-          continue;
+      if (status.state==='studio_ready') {
+        if (mode==='record' && launched && !confirmation) continue;
+        // bas_open never replays Run on an already-open window. Use bas_studio
+        // with that window's fresh controlId for an intentional new run.
+        if (mode!=='run' || !launched || runAction) return finish(status);
+        status=await dispatchStudio(dir,{controlId:status.controlId,action:'run'});
+        runAction=status.operationState;
+        if (runAction!=='invoked' || status.transitionPending || status.basPid!==session.pid ||
+            !samePath(status.workingProject,session.working)) return finish(status);
+      }
+      if (status.state==='resource_input') {
+        if (confirmResources && !confirmation && mode!=='studio' && (mode==='record' || runAction==='invoked' || !launched)) {
+          status=await dispatchStudio(dir,{controlId:status.controlId,action:'confirm_resources'});
+          confirmation=status.operationState;
+          if (confirmation!=='invoked' || status.transitionPending) return finish(status);
+          if (mode==='record' && status.state==='starting') continue;
+          return finish(status);
         }
-        if (!waitForEditor && !confirmation) return finish(status);
-      } else if (status.blocked || status.state==='unknown' || status.state==='disconnected') return finish(status);
+        if (!waitForEditor || mode!=='record') return finish(status);
+      } else if (status.state!=='starting') return finish(status);
       if (!launched && !waitForEditor && !confirmation) return finish(status);
-      if (!launched && !confirmation && status.state==='resource_input') {
-        await delay(500);
-        status=await recordStatus(dir);
-      }
     } while (Date.now()<until);
     return finish(status);
   },async()=>{

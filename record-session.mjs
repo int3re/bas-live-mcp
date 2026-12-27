@@ -64,16 +64,17 @@ export async function prepareRecord(dir,file,resources) {
   return {...state,root,cwd,working};
 }
 
-export async function bindRecord(dir,{id,source,sourceStamp,protectedKeys=[]},pid) {
+export async function bindRecord(dir,{id,source,sourceStamp,protectedKeys=[],mode='record'},pid) {
   const temp=join(rootOf(dir),randomUUID()+'.tmp');
-  await writeFile(temp,JSON.stringify({id,source,sourceStamp,pid,protectedKeys}),{flag:'wx',mode:0o600});
+  await writeFile(temp,JSON.stringify({id,source,sourceStamp,pid,protectedKeys,mode}),{flag:'wx',mode:0o600});
   await rename(temp,manifest(dir));
 }
 
 export async function recordSession(dir) {
   try {
     const data=JSON.parse(await readFile(manifest(dir),'utf8'));
-    const {pid,source,id,sourceStamp,protectedKeys=[]}=data;
+    const {pid,source,id,sourceStamp,protectedKeys=[],mode='record'}=data;
+    if (!['record','studio','run'].includes(mode)) return;
     if (!Array.isArray(protectedKeys) || protectedKeys.length>128 ||
         protectedKeys.some(k=>typeof k!=='string' || !/^[A-Za-z_][A-Za-z0-9_]{0,119}$/.test(k))) return;
     if (!/^[a-f0-9-]{36}$/.test(id) || !/^[a-z]:\/[^:*?"<>|\0]+\.xml$/i.test(source) ||
@@ -81,7 +82,7 @@ export async function recordSession(dir) {
     process.kill(pid,0);
     const paths=locations(dir,data);
     if (!(await lstat(paths.working)).isFile()) return;
-    return {id,pid,source,sourceStamp,protectedKeys,...paths};
+    return {id,pid,source,sourceStamp,protectedKeys,mode,...paths};
   } catch { return undefined; }
 }
 

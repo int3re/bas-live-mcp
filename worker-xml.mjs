@@ -67,7 +67,7 @@ function scriptPart(text) {
   return {prefix:text.slice(0,start),script,suffix:text.slice(end),cdata:false};
 }
 
-function parse(text) {
+function parse(text,{includeFunctions=false}={}) {
   const part=scriptPart(text), {script}=part;
   const eol=script.includes('\r\n')?'\r\n':'\n';
   const stack=[], rows=[], ids=new Set();
@@ -93,7 +93,10 @@ function parse(text) {
         functionId:func ? id : parent?.functionId ?? 0,
         functionName:func ? func[1] : parent?.functionName ?? 'Main',
         at,headerEnd,bodyAt,labelAt,labelEnd:labelAt+start[2].length,indent:start[1],metadata};
-      if (id && !func) rows.push(row);
+      if (id && (!func || includeFunctions)) {
+        if (func) row.action='function';
+        rows.push(row);
+      }
       stack.push(row);
       continue;
     }
