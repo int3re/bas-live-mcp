@@ -1,10 +1,10 @@
-// Manual FastExecuteScript regression. Run only with an isolated BAS_RUNTIME
-// under .lab. Host the two pages on loopback and let the process exit naturally.
+import {fastWorkspace,testEngine,startSession,trackFixture,finishSession} from './session-storage.mjs';
+// Use a disposable working directory and two pages on loopback.
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
+import {launchBackground} from './background-desktop.mjs';
 import {randomUUID} from 'node:crypto';
 import {constants} from 'node:fs';
-import {copyFile,lstat,mkdir,readFile,realpath,unlink,writeFile} from 'node:fs/promises';
+import {copyFile,lstat,readFile,unlink,writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -16,14 +16,10 @@ import {runtimeKey,runtimeHome} from './runtime-project.mjs';
 import {readdir} from 'node:fs/promises';
 import {exportWorkerXml,parseWorkerXml} from './worker-xml.mjs';
 
-assert.ok(process.env.BAS_RUNTIME,'Set BAS_RUNTIME to an isolated FastExecuteScript distribution.');
-const dir=await realpath(process.env.BAS_RUNTIME);
-assert.match(dir,/[\\/]\.lab[\\/]/i);
-const engine=await realpath(join(dir,'FastExecuteScript.exe'));
-assert.equal(engine.toLowerCase(),join(dir,'FastExecuteScript.exe').toLowerCase());
-const entry=join(dir,'project.xml');
+const compat=process.argv.includes('--cdp');
+let sandbox,entry;
 const tmp=fileURLToPath(new URL('./.lab/worker-dom-'+randomUUID()+'/',import.meta.url));
-await mkdir(tmp,{recursive:true});
+await startSession(tmp,'fixture');
 const input=join(tmp,'source.xml');
 const prefix=join(tmp,'result-').replaceAll('\\','/');
 const pages=new Set(),finished=new Set(),pending=new Set();
@@ -118,7 +114,9 @@ async function actions(call,project,w) {
   }
   if (thread===1) await add('load',{LoadUrl:base+'/page/'+thread},100);
   else await add('addtab',{Url:base+'/page/'+thread},100);
-  await add('waitelement',{Selector:'>CSS>.sample',Check:true});
+  // The first .sample is intentionally hidden. BAS waits for the first
+  // match, whereas the compatibility provider considers any visible match.
+  await add('waitelement',{Selector:compat?'>CSS>.sample':'>CSS>h1.sample',Check:true});
   await add('xml',{Selector:'>CSS>h1',SaveXml:'DOM_MARKUP'});
   await add('style',{Selector:'>CSS>h1',Value:'color',Save:'DOM_COLOR'});
   const heading=await add('text',{Selector:'>CSS>h2',SaveText:'DOM_HEADING'});
@@ -160,19 +158,23 @@ async function check(call,second) {
   assert.ok(xml.includes('section(2,1,1'));
   assert.deepEqual(parseWorkerXml(xml).map(r=>[r.id,r.action]),[[101,'sleep'],[100,'setvariable'],[103,'text'],[102,'raw']]);
   await writeFile(input,xml,{flag:'wx'});
-  const {project,libraryTemplates}=await call('bas_worker_prepare',{project:input});
+  await trackFixture(input);
+  const {project,libraryTemplates,domSource}=await call('bas_worker_prepare',{project:input,...(compat?{domSource:'cdp'}:{})});
+  await trackFixture(project);
+  assert.equal(domSource,compat?'cdp':'native');
   assert.equal(libraryTemplates,0);
   for (const action of ['load','text','attr','length','exist','linkurl','html']) {
     assert.equal((await call('bas_worker_schema',{project,action})).ready,true,action);
   }
   bytes=await readFile(project);
+  sandbox=await fastWorkspace(testEngine());
+  entry=sandbox.entry;
   await copyFile(project,entry,constants.COPYFILE_EXCL);
+  await sandbox.track();
   installed=await lstat(entry);
-  child=spawn(engine,['--silent'],{cwd:dir,windowsHide:true,stdio:'ignore'});
-  exit=new Promise((resolve,reject)=>{
-    child.once('exit',(code,signal)=>resolve({code,signal}));
-    child.once('error',reject);
-  });
+  child=await launchBackground('runtime',{cwd:sandbox.dir});
+  exit=child.done;
+  await sandbox.bind(child.pid);
   const status=async()=> (await call('bas_worker_status',{project,pid:child.pid})).workers;
   let workers=[];
   const until=Date.now()+90000;
@@ -219,14 +221,17 @@ async function check(call,second) {
     assert.equal(Number(row.visits),thread+2);
     assert.equal(row.exists,true);
     assert.equal(row.absent,false);
-    assert.equal(row.link,base+'/detail/'+thread);
+    // BAS preserves the relative href. The CDP compatibility provider
+    // resolves it against the current document URL.
+    assert.equal(row.link,(compat?base:'')+'/detail/'+thread);
     assert.ok(row.htmlLength>0);
     assert.equal(row.rendered,true);
     console.log('Thread',thread,row.heading,row.title,row.items,'items, HTML length',row.htmlLength);
   }
   assert.equal(await readFile(input,'utf8'),xml);
   const inbox=join(runtimeHome,await runtimeKey(project),'dom');
-  assert.deepEqual((await readdir(inbox)).filter(name=>/^(ask|reply|claim)-/.test(name)),[]);
+  if (compat) assert.deepEqual((await readdir(inbox)).filter(name=>/^(ask|reply|claim)-/.test(name)),[]);
+  else await assert.rejects(readdir(inbox),{code:'ENOENT'});
   assert.deepEqual(await readFile(project),bytes);
   console.log('PASS. Two workers, distinct rendered DOMs and independent live inserts and edits.');
 }
@@ -234,21 +239,26 @@ async function check(call,second) {
 try {
   await withClient(call=>withClient(second=>check(call,second)));
 } finally {
-  release();
   try {
-    if (exit && child.pid && child.exitCode===null && child.signalCode===null) {
-      try {await naturalExit();}
-      catch (error) {child.unref();throw error;}
-    }
-    if (installed) {
-      const current=await lstat(entry);
-      assert.ok(current.isFile() && current.dev===installed.dev && current.ino===installed.ino,
-        'Lab entry was replaced. Keeping it.');
-      assert.deepEqual(await readFile(entry),bytes,'Lab entry was modified. Keeping it.');
-      await unlink(entry);
+    release();
+    try {
+      if (exit && child.pid && child.exitCode===null && child.signalCode===null) {
+        try {await naturalExit();}
+        catch (error) {child.unref();throw error;}
+      }
+      if (installed) {
+        const current=await lstat(entry);
+        assert.ok(current.isFile() && current.dev===installed.dev && current.ino===installed.ino,
+          'Lab entry was replaced. Keeping it.');
+        assert.deepEqual(await readFile(entry),bytes,'Lab entry was modified. Keeping it.');
+        await unlink(entry);
+      }
+    } finally {
+      server.closeAllConnections();
+      server.close();
     }
   } finally {
-    server.closeAllConnections();
-    server.close();
+    await sandbox?.close();
+    await finishSession(tmp);
   }
 }

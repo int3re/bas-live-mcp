@@ -11,8 +11,33 @@ export function workerBridge(root,worker,thread,pid,lastId,runBlock,runNetwork) 
   var rev=0, plan=[], draftCount=0, changed=0, active=0, phase='ready', fault=null;
   var lastWritten=0, received=0, applied=[], pending=null, serial=0, force=true;
   var containers={};
-  var dom=null,domSerial=0;
+  var dom=null,domSerial=0,domReads=[];
   var path=root+'worker-'+worker+'.json';
+  var controlPath=root+'control-'+worker+'.json',held=null,command=null,lastControl=0,trail=[];
+  function readControl() {
+    var now=clock();
+    if (now-lastControl<150) return;
+    lastControl=now;
+    try {
+      if (!JSON.parse(native('filesystem','fileinfo',controlPath)).exists) {command=null;return;}
+      var raw=native('filesystem','readfile',JSON.stringify({value:controlPath,base64:false,from:0,to:0}));
+      var item=raw.length<4096 && JSON.parse(raw);
+      if (item && (!command || command.id!==item.id)) force=true;
+      command=item && item.worker===worker && item.until>now && item.until<=now+3600000?item:null;
+    }catch(ignore){command=null;}
+  }
+  function observe() {
+    var values={};
+    var names=command && command.names;
+    for (var i=0;names && i<names.length && i<16;i++) {
+      var name=names[i];
+      if (!/^[A-Z][A-Z_0-9]{0,62}$/.test(name) || /PASS|TOKEN|COOKIE|SECRET|KEY|CREDENTIAL|AUTH|SESSION|LOGIN|EMAIL|PHONE/.test(name)) continue;
+      var v=GLOBAL['VAR_'+name];
+      if (typeof v==='string' && !/@|bearer|password|token|secret|[A-Za-z0-9_-]{32}/i.test(v)) values[name]=v.slice(0,160);
+      if (typeof v==='number'||typeof v==='boolean') values[name]=v;
+    }
+    return values;
+  }
   function clock() { return new Date().getTime(); }
   function report() {
     var now=clock();
@@ -20,6 +45,15 @@ export function workerBridge(root,worker,thread,pid,lastId,runBlock,runNetwork) 
     try {
       var data={worker:worker,thread:thread,pid:pid,time:now,serial:++serial,
         phase:phase,blockId:active,received:rev,draftCount:draftCount,receivedAt:received,applied:applied,fault:fault};
+      if (domReads.length) data.domReads=domReads;
+      data.controlVersion=2;
+      data.controlId=command && command.id;
+      data.paused=!!held;
+      data.trace=trail;
+      if (command && command.names) data.observed=observe();
+      // Bind direct reads to this execution even without a traffic listener.
+      // Older runtimes may not have a browser yet.
+      try {data.browserPid=Number(_get_browser_process_id()) || 0;} catch (noBrowser) {}
       if (dom) {data.dom=dom.id;data.browserPid=dom.browserPid;}
       native('filesystem','writefile',JSON.stringify({path:path,value:JSON.stringify(data)+'\n',append:false,base64:false}));
       lastWritten=now;
@@ -222,7 +256,9 @@ export function workerBridge(root,worker,thread,pid,lastId,runBlock,runNetwork) 
       var request={worker:worker,pid:pid,browserPid:Number(_get_browser_process_id()),id:id,key:op.key,
         action:action,route:String(url).split(/[?#]/)[0],selector:op.f.Selector,property:op.f.Value,check:op.f.Check===true};
       if (!/^https?:\/\/[^\/@\s]+(?:\/|$)/i.test(request.route)) return domFailed();
-      dom={id:id,until:start+15000,browserPid:request.browserPid};
+      var timeout=typeof op.domTimeoutMs==='number'?Math.min(op.domTimeoutMs,30000):0;
+      if (timeout>0) request.timeoutMs=timeout;
+      dom={id:id,until:start+Math.max(15000,timeout+7000),browserPid:request.browserPid};
       force=true;
       report();
       native('filesystem','writefile',JSON.stringify({path:root+'dom/ask-'+id+'.json',
@@ -256,6 +292,11 @@ export function workerBridge(root,worker,thread,pid,lastId,runBlock,runNetwork) 
         if (typeof value !== (action==='length'?'number':action==='exist'?'boolean':'string')) return domFailed();
         GLOBAL[param(op,target,true)]=value;
       }
+      // Only IDs of original sections whose result was supplied via CDP.
+      if (pending.waiting.original) {
+        domReads.push(pending.waiting.id);
+        if (domReads.length>32) domReads.shift();
+      }
     } catch (error) {return domFailed();}
     dom=null;
     force=true;
@@ -271,7 +312,34 @@ export function workerBridge(root,worker,thread,pid,lastId,runBlock,runNetwork) 
     job.waiting=null;
     return drain(job,true);
   };
-  function boundary(id,end,callback) {
+  GLOBAL.__basMcpResumeBoundary=function(){
+    if(!held)return;
+    readControl();
+    if(command && command.action==='pause' && clock()<command.until){
+      report();
+      return ScriptWorker.Sleep(200,'__basMcpResumeBoundary()');
+    }
+    var resume=held;
+    held=null;force=true;
+    return boundary(resume.id,resume.end,resume.callback,true);
+  };
+  function boundary(id,end,callback,resuming) {
+    readControl();
+    if(!resuming) {
+      trail.push({id:id,after:!!end,time:clock()});
+      if(trail.length>40)trail.shift();
+    }
+    if(command && command.until>clock()){
+      if(command.action==='restart'){
+        active=id;phase='complete';force=true;report();
+        return fail_user('MCP requested thread retry',false);
+      }
+      if(command.action==='pause'){
+        held={id:id,end:end,callback:callback};
+        active=id;phase=end?'after':'before';force=true;
+        return GLOBAL.__basMcpResumeBoundary();
+      }
+    }
     if (end && containers[id]) {
       ack(containers[id]);
       delete containers[id];
@@ -292,7 +360,7 @@ export function workerBridge(root,worker,thread,pid,lastId,runBlock,runNetwork) 
       update={id:id,version:0,anchor:id,mode:'update',op:GLOBAL.__basMcpDomDefaults[id],original:true};
     if (update) queue.push(update);
     if (id===lastId) force=true;
-    return drain({id:id,end:end,queue:queue,index:0,callback:callback},false);
+    return drain({id:id,end:end,queue:queue,index:0,callback:callback},!!resuming);
   }
   GLOBAL.__basMcpBefore=function(id,cb){return boundary(id,false,cb);};
   GLOBAL.__basMcpAfter=function(id,cb){return boundary(id,true,cb);};

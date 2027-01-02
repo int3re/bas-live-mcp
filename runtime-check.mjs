@@ -1,8 +1,9 @@
-// Real FastExecuteScript integration test. Use a disposable .lab runtime only.
+import {fastWorkspace,testEngine,startSession,trackFixture,finishSession} from './session-storage.mjs';
+// FastExecuteScript integration test with a private working directory.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import {launchBackground} from './background-desktop.mjs';
 import { constants } from 'node:fs';
-import { copyFile, mkdir, readFile, realpath, unlink, writeFile } from 'node:fs/promises';
+import { copyFile, readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
@@ -10,14 +11,10 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { withClient } from './client.mjs';
 
-const dir=await realpath(process.env.BAS_RUNTIME || '.');
-assert.match(dir,/[\\/]\.lab[\\/]/i,'Set BAS_RUNTIME to an isolated FastExecuteScript directory under .lab.');
-const engine=await realpath(join(dir,'FastExecuteScript.exe'));
-assert.equal(engine.toLowerCase(),join(dir,'FastExecuteScript.exe').toLowerCase());
-const entry=join(dir,'project.xml');
-const tmp=fileURLToPath(new URL('./.lab/',import.meta.url));
-await mkdir(tmp,{recursive:true});
-const input=join(tmp,'runtime-'+randomUUID()+'.xml');
+let sandbox,entry;
+const tmp=fileURLToPath(new URL('./.lab/runtime-'+randomUUID()+'/',import.meta.url));
+await startSession(tmp,'fixture');
+const input=join(tmp,'source.xml');
 const seen=[];
 const local=createServer(async (req,res)=>{
   const path=req.url.split('?')[0];
@@ -47,7 +44,7 @@ const code=['/*Browser*/','_switch_http_client_main()',
   'http_client_get2("'+base+'/finish/"+thread_number(),{method:"GET",headers:""})!'
 ].join('\n');
 
-let installed=false,child,finished;
+let child,finished;
 try {
   const xml=(await readFile(new URL('./examples/BAS-MCP-Demo.xml',import.meta.url),'utf8'))
     .replace('section(1,1,1','section(2,1,1')
@@ -55,17 +52,22 @@ try {
     .replace('VAR_COUNT=42;',()=>code);
   assert.ok(xml.includes(base));
   await writeFile(input,xml,{flag:'wx'});
+  await trackFixture(input);
   await withClient(call=>withClient(async second=>{
     const {project,mode}=await call('bas_traffic_prepare',{project:input});
+    await trackFixture(project);
     assert.equal(await readFile(input,'utf8'),xml);
+    sandbox=await fastWorkspace(testEngine());
+    entry=sandbox.entry;
     await copyFile(project,entry,constants.COPYFILE_EXCL);
-    installed=true;
+    await sandbox.track();
     const a=await call('bas_traffic_start',{project,mode});
     const b=await second('bas_traffic_start',{project,mode});
     assert.notEqual(a.session,b.session);
     try {
-      child=spawn(engine,['--silent'],{cwd:dir,windowsHide:true,stdio:'ignore'});
-      finished=new Promise((resolve,reject)=>{child.once('exit',resolve);child.once('error',reject);});
+      child=await launchBackground('runtime',{cwd:sandbox.dir});
+      finished=child.done;
+      await sandbox.bind(child.pid);
       for (const agent of [call,second]) {
         const ids=new Set();
         for (const thread of [1,2]) {
@@ -108,10 +110,14 @@ try {
     }
   }));
 } finally {
-  if (finished) {
-    const timer=setTimeout(()=>child.kill(),16000);
-    try { await finished; } finally { clearTimeout(timer); }
+  try {
+    if (finished) {
+      const timer=setTimeout(()=>child.kill(),16000);
+      try { await finished; } finally { clearTimeout(timer); }
+    }
+    local.closeAllConnections();local.close();
+  } finally {
+    await sandbox?.close();
+    await finishSession(tmp);
   }
-  local.closeAllConnections();local.close();
-  if (installed) await unlink(entry);
 }

@@ -1,4 +1,5 @@
 import {spawn} from 'node:child_process';
+import {desktopCommand,desktopShell} from './background-desktop.mjs';
 import {readFile} from 'node:fs/promises';
 import {basename,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -18,7 +19,7 @@ const checkAgain='Дождитесь решения пользователя и 
 export const dialogChoices=['restart','continue_without_restart'];
 export const dialogIdPattern=/^[a-f0-9]{64}$/;
 
-export const studioActions=['run','stop','confirm_resources','cancel_resources','dismiss_report'];
+export const studioActions=['record','run','stop','confirm_resources','cancel_resources','dismiss_report'];
 
 function controls(result,actions,id=result.controlId) {
   const valid=typeof id==='string' && dialogIdPattern.test(id);
@@ -31,7 +32,10 @@ export function describeDialog(result) {
   if (Number.isSafeInteger(result?.pid) && result.pid>0 && dialogIdPattern.test(result.controlId)) {
     if (result.state==='toolbar' && ['run','stop'].includes(result.action) && result.projectName) {
       const running=result.action==='stop';
-      return {...controls(result,[result.action]),state:running?'running':'studio_ready',basPid:result.pid,
+      const path=typeof result.projectPath==='string'?result.projectPath.replaceAll('\\','/'):'';
+      const known=/^[a-z]:\/[^:*?"<>|\x00-\x1f]+\.xml$/i.test(path)&&path.split('/').pop().toLowerCase()===result.projectName.toLowerCase();
+      return {...controls(result,!running&&result.canRecord===true?['run','record']:[result.action]),
+        ...(known?{project:path,toolbarPathVerified:true}:{}),state:running?'running':'studio_ready',basPid:result.pid,
         mode:running?'run':'studio',blocked:false,dialog:null,dialogCheck:'clear',busy:running,running,
         connected:false,editorReady:false,canEditNative:false,next:running?'monitor_run':'ready_to_run'};
     }
@@ -54,6 +58,8 @@ export function describeDialog(result) {
     const state=['clear','ambiguous'].includes(result?.state)?result.state:'unavailable';
     const gate={blocked:state==='clear'?false:null,dialog:null,dialogCheck:state};
     if (state==='clear' && Number.isSafeInteger(result.pid) && result.pid>0) gate.basPid=result.pid;
+    if (gate.basPid && typeof result.recordModified==='boolean') gate.recordModified=result.recordModified;
+    if(gate.basPid && result.recordName)gate.recordName=result.recordName;
     return gate;
   }
   const found=new Set(result.hits);
@@ -91,11 +97,13 @@ export function stopDialogReader() {
   current?.close();
 }
 
-function startReader(exe) {
-  const shell=join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe');
-  const child=spawn(shell,['-NoLogo','-NoProfile','-NonInteractive','-File',script],{
-    shell:false,windowsHide:true,stdio:['pipe','pipe','ignore'],env:{...process.env,BAS_DIALOG_EXE:exe}
+function startReader(exe,desktop) {
+  // Resource forms and native modal dialogs belong to their Studio desktop.
+  const args=desktop?desktopCommand('dialog',desktop):['-NoLogo','-NoProfile','-NonInteractive','-File',script];
+  const child=spawn(desktopShell(),args,{
+    shell:false,windowsHide:true,stdio:['pipe','pipe','pipe'],env:{...process.env,BAS_DIALOG_EXE:exe}
   });
+  child.stderr.resume();
   let pending,timer,idle,buffer='',closed=false;
   function close() {
     if (closed) return;
@@ -128,9 +136,11 @@ function startReader(exe) {
     idle.unref();
     child.unref();
     child.stdout.unref?.();
+    child.stderr.unref?.();
     child.stdin.unref?.();
   });
-  return {exe,close,check(pid,port,action) {
+  let cold=true;
+  return {exe,desktop,close,check(pid,port,action) {
     if (closed) return unavailable;
     clearTimeout(idle);
     child.ref();
@@ -138,21 +148,25 @@ function startReader(exe) {
     child.stdin.ref?.();
     return new Promise(resolve=>{
       pending=resolve;
-      timer=setTimeout(close,3000);
+      timer=setTimeout(close,cold && desktop?8500:3000);
+      cold=false;
       child.stdin.write(JSON.stringify({pid,port,terms,...action})+'\n');
     });
   }};
 }
 
-async function queryDialog(dir,pid,action) {
+async function queryDialog(dir,pid,action,previousSession) {
   if (process.platform!=='win32') return unavailable;
   const exe=join(dir,'BrowserAutomationStudio.exe');
-  const session=await recordSession(dir);
+  const session=previousSession||await recordSession(dir);
+  const desktop=session?.background?session.id:undefined;
+  if (action?.studio && session?.mode==='record')
+    action={...action,recordFile:session.working,recordPid:session.pid};
   const port=Number(await readFile(join(session?.cwd||dir,'remote_debugging_port.txt'),'utf8').catch(()=>0));
   const check=async()=>{
-    if (reader?.exe!==exe) {
+    if (reader?.exe!==exe || reader.desktop!==desktop) {
       stopDialogReader();
-      reader=startReader(exe);
+      reader=startReader(exe,desktop);
     }
     return reader.check(pid,Number.isInteger(port)&&port>=1024&&port<=65535?port:0,action);
   };
@@ -160,8 +174,8 @@ async function queryDialog(dir,pid,action) {
   return queue;
 }
 
-export async function probeDialog(dir,pid=0) {
-  return describeDialog(await queryDialog(dir,pid));
+export async function probeDialog(dir,pid=0,previousSession) {
+  return describeDialog(await queryDialog(dir,pid,undefined,previousSession));
 }
 
 export async function formResources({controlId,offset=0,limit=60}) {
@@ -177,6 +191,22 @@ export async function formResources({controlId,offset=0,limit=60}) {
 
 export async function probeStudio(dir) {
   return describeDialog(await queryDialog(dir,0,{studio:true}));
+}
+
+// Internal operation only. No path, window handle or command comes from MCP input.
+export async function recordSaveControl(dir,expected,saveId) {
+  const session=await recordSession(dir);
+  if (!session || session.mode!=='record' || session.id!==expected.id || session.pid!==expected.pid ||
+      session.working!==expected.working || session.source!==expected.source ||
+      (saveId!==undefined && !dialogIdPattern.test(saveId))) return {state:'not_started'};
+  const r=await queryDialog(dir,session.pid,{recordPid:session.pid,recordFile:session.working,recordSaveId:saveId},session);
+  if (saveId!==undefined) {
+    if (r.state==='invoked' && r.pid===session.pid && r.controlId===saveId) return {state:'invoked'};
+    return {state:['result_unknown','unavailable','invoked'].includes(r.state)?'result_unknown':'not_started'};
+  }
+  if (r.state!=='clear' || r.pid!==session.pid || typeof r.recordModified!=='boolean' ||
+      !dialogIdPattern.test(r.controlId)) return {state:'unavailable'};
+  return {state:'ready',modified:r.recordModified,controlId:r.controlId};
 }
 
 // Read again in the Windows helper immediately before invoking the single
@@ -200,12 +230,16 @@ export async function invokeDialog(dir,{dialogId,choice}) {
   return 'not_started';
 }
 
-export async function editorGate({dir,pid,probe=probeDialog}={}) {
+export async function editorGate({dir,pid,probe=probeDialog,previousSession}={}) {
   dir??=await runtime();
-  const gate={runtime:basename(dir),...await probe(dir,pid)};
-  if ((gate.dialog?.pid || gate.studioConnected) && (probe===probeDialog || probe===probeStudio)) {
-    const session=await recordSession(dir);
+  const gate={runtime:basename(dir),...await probe(dir,pid,previousSession)};
+  if (probe===probeDialog || probe===probeStudio) {
+    const session=previousSession||await recordSession(dir);
+    const owner=gate.dialog?.pid||gate.basPid;
+    if (owner) gate.background=!!session?.background && (owner===session.pid || !!previousSession);
+    if (!gate.dialog?.pid && !gate.studioConnected) return gate;
     if (session && session.pid===(gate.dialog?.pid||gate.basPid) &&
+        (!gate.project || gate.project.toLowerCase()===session.working.replaceAll('\\','/').toLowerCase()) &&
         (!gate.projectName || basename(session.working).toLowerCase()===gate.projectName.toLowerCase())) {
       if (gate.state==='resource_input') gate.mode=session.mode;
       gate.project=session.source;

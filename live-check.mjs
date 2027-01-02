@@ -29,7 +29,8 @@ await new Promise(r=>local.listen(0,'127.0.0.1',r));
 try {
   const url = 'http://127.0.0.1:' + local.address().port + '/api?sample=SHOULD_BE_MASKED';
   await withClient(async call => withClient(async observer => {
-    const init = await call('bas_open',{project:demo});
+    const init = await call('bas_open',{project:demo,autoUpdateActions:false,autoSave:false});
+    assert.equal(init.background,true,'Use only a background BAS fixture.');
     const { project } = init;
     assert.equal(await realpath(project),await realpath(demo));
     assert.equal(init.actions,1);

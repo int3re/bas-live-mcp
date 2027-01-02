@@ -9,6 +9,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
 import {withClient} from './client.mjs';
 import {checkDemoEngine} from './worker-demo-cache.mjs';
+import {markDemo} from './session-storage.mjs';
 import {samplePem} from './test/worker-public-key.mjs';
 import {compileWorkerBlock} from './worker-forms.mjs';
 import {demoFunctions} from './worker-functionforms.mjs';
@@ -990,4 +991,5 @@ else if(file && ['verify-ftp','verify-http'].includes(mode)) await verifyDownloa
 else if(file && ['verify','verify-functions','verify-catalog'].includes(mode))
   await verify(file,mode==='verify',mode==='verify-catalog',false);
 else throw Error('Use prepare or pack [--stress|--ftp|--full|--suite|--metrics|--results|--legacy|--tasks], database, verify, verify-end, verify-resources, verify-original, verify-cache, verify-mail, verify-legacy, verify-ai, verify-rules, verify-regions, verify-tasks, verify-http, verify-ftp, verify-layout, verify-catalog or verify-functions <prepared.xml>.');
+if(mode.startsWith('verify')) await markDemo(dirname(file),'verified');
 }

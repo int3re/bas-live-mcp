@@ -1,4 +1,5 @@
 import { formatTraffic } from './traffic-format.mjs';
+import {maskResponse} from './browser-output.mjs';
 
 const MAX_BYTES = 512 * 1024;
 const MAX_PENDING = 1024;
@@ -11,13 +12,15 @@ const readable = type => /^(?:text\/(?:html|plain|json)|application\/(?:[\w.-]+\
 const bytes = n => Number.isSafeInteger(n) && n > 0 ? n : 0;
 const mime = s => typeof s === 'string' ? s.split(';',1)[0].trim().toLowerCase() : '';
 
-function decode(result) {
+const MAX_RESPONSE=8*1024*1024;
+const textResponse=type=>/^(?:text\/(?:html|plain|json|xml|css|javascript|csv)|application\/(?:[\w.-]+\+)?(?:json|xml|javascript))$/i.test(type);
+function decode(result,limit=MAX_BYTES) {
   const data = result?.body;
   if (typeof data !== 'string') return null;
-  if (!result.base64Encoded) return Buffer.byteLength(data) <= MAX_BYTES ? data : null;
-  if (data.length > 4 * Math.ceil(MAX_BYTES / 3) || !/^[a-zA-Z0-9+/]*={0,2}$/.test(data)) return null;
+  if (!result.base64Encoded) return Buffer.byteLength(data) <= limit ? data : null;
+  if (data.length > 4 * Math.ceil(limit / 3) || !/^[a-zA-Z0-9+/]*={0,2}$/.test(data)) return null;
   const buffer = Buffer.from(data, 'base64');
-  if (buffer.length > MAX_BYTES || buffer.toString('base64') !== data) return null;
+  if (buffer.length > limit || buffer.toString('base64') !== data) return null;
   return new TextDecoder('utf-8', { fatal:true }).decode(buffer);
 }
 
@@ -26,6 +29,8 @@ function decode(result) {
 export class BrowserEvents {
   #pending = new Map();
   #reads = new Set();
+  #handles = new Map();
+  #byRequest = new Map();
   #closed = false;
   #emit;
   #getBody;
@@ -44,6 +49,7 @@ export class BrowserEvents {
     const key = JSON.stringify([sessionId,requestId]);
     const prior = this.#pending.get(key);
     if (method === 'Network.requestWillBeSent') {
+      this.#forget(this.#byRequest.get(key));
       if (prior) {
         this.#pending.delete(key);
         if (params.redirectResponse) {
@@ -94,6 +100,14 @@ export class BrowserEvents {
     this.#pending.delete(key);
     prior.encoded = bytes(params.encodedDataLength) || prior.encoded;
     const {method:verb} = prior.formatted;
+    const empty=verb==='HEAD' || [204,205,304].includes(prior.status);
+    if (this.#getBody && (empty || (textResponse(prior.type) &&
+        Math.max(prior.received,prior.encoded,Number(prior.headers?.['content-length'] || 0))<=MAX_RESPONSE))) {
+      if (this.#handles.size>=1024) this.#forget(this.#handles.keys().next().value);
+      this.#handles.set(prior.id,{key,sessionId,requestId,empty,mime:prior.type,status:prior.status,
+        pageId:prior.formatted.pageId,targetId:prior.formatted.targetId});
+      this.#byRequest.set(key,prior.id);
+    }
     if (verb === 'HEAD' || [204,205,304].includes(prior.status))
       return this.#finish(prior,params.timestamp,'response');
     let skip;
@@ -140,13 +154,36 @@ export class BrowserEvents {
     this.#emit({id,phase,time:Date.now(),...formatted,status,response,durationMs});
   }
 
+  #forget(id) {
+    const h=this.#handles.get(id);
+    if (h) { this.#handles.delete(id); this.#byRequest.delete(h.key); }
+  }
+
+  // Keep opaque locators only. Fetch once on demand from Chromium's own
+  // bounded buffer. An expired body is never requested again over HTTP.
+  async response({id,pageId}) {
+    const h=this.#handles.get(id);
+    if (!h || (pageId && pageId!==h.pageId))
+      throw Error('Нет завершённого текстового ответа в этой вкладке. Проверьте id, worker и размер (до 8 МиБ).');
+    let body;
+    try { body=h.empty?'':decode(await this.#getBody(h.sessionId,h.requestId),MAX_RESPONSE); }
+    catch { body=null; }
+    if (body===null || this.#handles.get(id)!==h)
+      throw Error('Chromium не предоставил это тело ответа. Запрос не повторялся.');
+    return {id,status:h.status,mime:h.mime,pageId:h.pageId,targetId:h.targetId,
+      content:maskResponse(body,h.mime)};
+  }
+
   detach(sessionId) {
+    for (const [id,h] of this.#handles) if (h.sessionId===sessionId) this.#forget(id);
     for (const [k,v] of this.#pending) if (v.sessionId === sessionId) this.#pending.delete(k);
     for (const v of this.#reads) if (v.sessionId === sessionId) this.#reads.delete(v);
   }
 
   close() {
     this.#closed = true;
+    this.#handles.clear();
+    this.#byRequest.clear();
     this.#pending.clear();
     this.#reads.clear();
   }

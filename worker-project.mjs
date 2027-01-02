@@ -84,7 +84,7 @@ export async function catalogSchema({project,action,template,view='summary',quer
     const groups={libraryRequired:[],moduleRequired:[],projectRequired:[],bodyOnly:[],unavailable:[]};
     for (const id of all) if (!ready.has(id)) groups[status(id)].push(id);
     return {drafts:draftSchema,count:available.length,actions:available,catalogCount:all.length,...groups,moduleForms,
-      maxChanges:project?meta.maxChanges:524,
+      maxChanges:project?meta.maxChanges:524,domSource:project && meta.dom?'cdp':'native',
       next:'Для поиска укажите view=catalog. Проверяйте action с project. Действия bodyOnly добавляйте через body цикла. Для projectRequired нужна совместимая функция или учебная таблица проекта. Для libraryRequired нужен образец в самом проекте или библиотеке. В moduleForms перечислены встроенные формы для дополнительных модулей.'};
   }
   const id=resolveNativeName(action,all);
@@ -149,13 +149,14 @@ export function features(text,templates=[]) {
   return text.replace(/<UnusedModules>([^<]*)<\/UnusedModules>/,(_,s)=>
     '<UnusedModules>'+s.split(';').filter(v=>!modules.has(v.trim().toLowerCase())).join(';')+'</UnusedModules>');
 }
-function installSource(lastId,templates,stamp) {
+function installSource(lastId,templates,stamp,domSource) {
   // Adjacent ")" and "!" are an async call in BAS, even for JS inequality.
   const source=fn=>fn.toString().replaceAll(')!',') !');
   return 'function(root,worker,thread,pid){('+source(workerBridge)+')(root,worker,thread,pid,'+
-    lastId+','+source(runWorkerBlock)+','+source(runNetworkBlock)+');\n/*BAS_MCP_FORMS:'+stamp+'*/\n'+templateSource(templates)+'\n}';
+    lastId+','+source(runWorkerBlock)+','+source(runNetworkBlock)+');\n/*BAS_MCP_FORMS:'+stamp+'*/\n'+templateSource(templates,domSource)+'\n}';
 }
-export async function prepareWorker(project,library,preview=false,localMail=false,localClipboard=false) {
+export async function prepareWorker(project,library,preview=false,localMail=false,localClipboard=false,domSource='native') {
+  if (!['native','cdp'].includes(domSource)) throw Error('Укажите native или cdp для чтения DOM.');
   const {path,text}=await xmlFile(project);
   if (marker.test(text)) throw Error('Подготовьте исходный XML без установленных обработчиков.');
   const rows=parseWorkerXml(text);
@@ -176,12 +177,13 @@ export async function prepareWorker(project,library,preview=false,localMail=fals
   const headers=new Map(projectForms.filter(t=>t.container && t.fields.length).map(t=>[t.sourceId,liveHeader(t)]));
   const editable=[...direct,...projectForms.filter(t=>!t.container || headers.has(t.sourceId)).map(t=>t.sourceId)];
   const supported=[...new Set([...names,...templates.map(t=>t.action)])];
+  const domBlocks=projectForms.filter(t=>t.dom && !t.container).length;
   const stamp=sha(JSON.stringify(templates));
   const key=randomUUID().replaceAll('-','');
   const prepared=path.slice(0,-4)+'.mcp-workers-'+key.slice(0,10)+'.xml';
   const lastId=rows.filter(r=>!r.parentId && !r.functionId).at(-1)?.id || 0;
   const staged=prepareWorkerXml(text,editable.filter(id=>!headers.has(id)),headers);
-  const output=instrument(features(staged,templates),key,installSource(lastId,templates,stamp));
+  const output=instrument(features(staged,templates),key,installSource(lastId,templates,stamp,domSource));
   if (preview) {
     const editableSet=new Set(editable);
     const typeIds=new Set([...direct,...projectForms.filter(t=>t.fields.length && editableSet.has(t.sourceId)).map(t=>t.sourceId)]);
@@ -195,7 +197,7 @@ export async function prepareWorker(project,library,preview=false,localMail=fals
       summary.total++;
       summary[typeIds.has(row.id)?'typed':editableSet.has(row.id)?'variantsOnly':'anchorsOnly']++;
     }
-    return {preview:true,original:posix(path),blocks:rows.length,forms:supported.length,typed,
+    return {preview:true,original:posix(path),blocks:rows.length,forms:supported.length,typed,domBlocks,domSource,
       variantsOnly:editable.length-typed,anchorsOnly:rows.length-editable.length,
       byAction:[...byAction.values()],
       libraryTemplates:palette.length,templates:templates.length,bytes:Buffer.byteLength(output),
@@ -205,10 +207,10 @@ export async function prepareWorker(project,library,preview=false,localMail=fals
   await mkdir(runtimeHome,{recursive:true});
   await mkdir(root);
   const meta={format:2,source:path,input:sha(text),output:sha(output),editable,forms:supported,templates,
-    lastMainId:lastId,dom:templates.some(t=>t.dom),maxChanges:524};
+    lastMainId:lastId,dom:domSource==='cdp' && templates.some(t=>t.dom),maxChanges:524};
   await writeFile(join(root,'project.json'),JSON.stringify(meta),{flag:'wx'});
   await writeFile(prepared,output,{flag:'wx'});
-  return {project:posix(prepared),original:posix(path),mode:'runtime',blocks:rows.length,
+  return {project:posix(prepared),original:posix(path),mode:'runtime',blocks:rows.length,domBlocks,domSource,
     editable:editable.length,forms:supported.length,templates:templates.length,libraryTemplates:palette.length,traffic:true,maxChanges:meta.maxChanges,
     next:'Запустите копию через «Запуск» BAS или соберите её для этого компьютера. Получите worker и revision в bas_worker_status.'};
 }

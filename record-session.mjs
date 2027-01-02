@@ -4,6 +4,8 @@ import {constants} from 'node:fs';
 import {copyFile,lstat,mkdir,readFile,readdir,rename,symlink,writeFile} from 'node:fs/promises';
 import {basename,join,normalize} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {ensureWorkerSettings} from './worker-settings.mjs';
+import {startSession,setOwner,rememberCopy,finishSession} from './session-storage.mjs';
 
 const home=fileURLToPath(new URL('./.runtime/record/',import.meta.url));
 const sha=value=>createHash('sha256').update(value).digest('hex');
@@ -42,12 +44,23 @@ async function applyResources(working,resources) {
   if (code!==0) throw Error('Не удалось подставить ресурсы. Проверьте имена, типы FixedInteger/FixedString, ограничения полей и доступность переменных среды.');
 }
 
-export async function prepareRecord(dir,file,resources) {
+export async function prepareRecord(dir,file,resources,{autoUpdateActions=false,autoSave=true}={}) {
   const protectedKeys=Object.entries(resources||{}).filter(([,v])=>v?.fromEnv===true).map(([k])=>k);
-  const state={id:randomUUID(),source:posix(file),protectedKeys};
+  const state={id:randomUUID(),source:posix(file),protectedKeys,autoUpdateActions,autoSave};
   const {root,cwd,working}=locations(dir,state);
+  await startSession(root,'record');
+  try {
+    return await populateRecord(dir,file,resources,state,{root,cwd,working});
+  } catch(error) {
+    await finishSession(root).catch(()=>{});
+    throw error;
+  }
+}
+
+async function populateRecord(dir,file,resources,state,{root,cwd,working}) {
   await mkdir(join(root,'xml'),{recursive:true});
   await mkdir(cwd,{recursive:true});
+  await ensureWorkerSettings(cwd);
   const settings=await readFile(join(dir,'settings.ini'),'utf8').catch(()=> '');
   // Share the installed code and modules. Keep mutable launch state, port,
   // profiles, backups and log files out of the user's normal Studio directory.
@@ -59,22 +72,40 @@ export async function prepareRecord(dir,file,resources) {
   }
   await copyFile(file,working,constants.COPYFILE_EXCL);
   state.sourceStamp=sha(await readFile(working));
+  let owner=file;
+  if (state.autoUpdateActions && !resources) {
+    const {upgradedCopy}=await import('./autosave.mjs');
+    const cached=await upgradedCopy(file,state.sourceStamp,basename(dir));
+    if (cached) {
+      await writeFile(working,cached.bytes);
+      owner=cached.file;
+      state.reused=true;
+    }
+  }
+  await rememberCopy(root,working,owner);
   if (resources) await applyResources(working,resources);
+  // BAS reads Agent preferences from its working directory. New Record,
+  // Studio and Run sessions must not inherit credentials or open Agent on start.
+  await writeFile(join(cwd,'agent_settings.ini'),'AgentAutostart=false\n',{flag:'wx'});
   await writeFile(join(cwd,'settings.ini'),settingsForRecord(settings,working),{flag:'wx'});
   return {...state,root,cwd,working};
 }
 
-export async function bindRecord(dir,{id,source,sourceStamp,protectedKeys=[],mode='record'},pid) {
+export async function bindRecord(dir,{id,source,sourceStamp,protectedKeys=[],mode='record',background=false,
+    autoUpdateActions=false,autoSave=true,reused=false},pid) {
   const temp=join(rootOf(dir),randomUUID()+'.tmp');
-  await writeFile(temp,JSON.stringify({id,source,sourceStamp,pid,protectedKeys,mode}),{flag:'wx',mode:0o600});
+  await writeFile(temp,JSON.stringify({id,source,sourceStamp,pid,protectedKeys,mode,background,autoUpdateActions,autoSave,reused}),{flag:'wx',mode:0o600});
   await rename(temp,manifest(dir));
+  await setOwner(join(rootOf(dir),id),pid);
 }
 
 export async function recordSession(dir) {
   try {
     const data=JSON.parse(await readFile(manifest(dir),'utf8'));
-    const {pid,source,id,sourceStamp,protectedKeys=[],mode='record'}=data;
-    if (!['record','studio','run'].includes(mode)) return;
+    const {pid,source,id,sourceStamp,protectedKeys=[],mode='record',background=false,
+      autoUpdateActions=false,autoSave=true,reused=false}=data;
+    if (![autoUpdateActions,autoSave,reused].every(x=>typeof x==='boolean')) return;
+    if (!['record','studio','run'].includes(mode) || typeof background!=='boolean') return;
     if (!Array.isArray(protectedKeys) || protectedKeys.length>128 ||
         protectedKeys.some(k=>typeof k!=='string' || !/^[A-Za-z_][A-Za-z0-9_]{0,119}$/.test(k))) return;
     if (!/^[a-f0-9-]{36}$/.test(id) || !/^[a-z]:\/[^:*?"<>|\0]+\.xml$/i.test(source) ||
@@ -82,7 +113,7 @@ export async function recordSession(dir) {
     process.kill(pid,0);
     const paths=locations(dir,data);
     if (!(await lstat(paths.working)).isFile()) return;
-    return {id,pid,source,sourceStamp,protectedKeys,mode,...paths};
+    return {id,pid,source,sourceStamp,protectedKeys,mode,background,autoUpdateActions,autoSave,reused,...paths};
   } catch { return undefined; }
 }
 

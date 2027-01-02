@@ -5,6 +5,7 @@ import { withClient } from './client.mjs';
 
 await withClient(async call => {
   const start = await call('bas_status');
+  assert.equal(start.background,true,'Use only a background BAS fixture.');
   const { project } = start;
   assert.ok(typeof project === 'string' && project.replaceAll('\\','/').endsWith('/.lab/native.xml'),
     'Open the isolated .lab/native.xml fixture before running native-check.');

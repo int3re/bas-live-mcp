@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
-import {mkdtemp,readFile,writeFile,mkdir,rm} from 'node:fs/promises';
+import {mkdtemp,readFile,writeFile,mkdir,rm,lstat,readdir,symlink} from 'node:fs/promises';
+import {ensureWorkerSettings} from '../worker-settings.mjs';
 import {basename,dirname,join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {tmpdir} from 'node:os';
@@ -113,6 +114,61 @@ async function prepareFixture(t) {
   assert.equal(copy.sourceStamp,createHash('sha256').update(fixture).digest('hex'));
   return {runtime,file,copy};
 }
+
+test('Worker gets a fresh writable s directory for each Studio session',async t=>{
+  const {runtime,file,copy}=await prepareFixture(t);
+  const dir=join(copy.cwd,'s');
+  assert.ok((await lstat(dir)).isDirectory());
+  await writeFile(join(dir,'first.ini'),'StartupScript=fixture');
+  await mkdir(join(runtime,'s'));
+  await writeFile(join(runtime,'s','installed.ini'),'installed');
+  const second=await prepareRecord(runtime,file);
+  const next=join(second.cwd,'s');
+  assert.ok((await lstat(next)).isDirectory());
+  assert.deepEqual(await readdir(next),[]);
+  await writeFile(join(next,'next.ini'),'new');
+  assert.deepEqual(await readdir(dir),['first.ini']);
+  assert.deepEqual(await readdir(join(runtime,'s')),['installed.ini']);
+});
+
+test('a runtime can reuse its own settings but never a file or junction in place of s',async t=>{
+  const {runtime,copy}=await prepareFixture(t);
+  const dir=join(runtime,'s');
+  await writeFile(dir,'existing');
+  await assert.rejects(ensureWorkerSettings(runtime),/каталог s/);
+  assert.equal(await readFile(dir,'utf8'),'existing');
+  await rm(dir);
+  await symlink(join(copy.cwd,'s'),dir,process.platform==='win32'?'junction':'dir');
+  await assert.rejects(ensureWorkerSettings(runtime),/каталог s/);
+  await rm(dir);
+  await ensureWorkerSettings(runtime);
+  await writeFile(join(dir,'active.ini'),'active');
+  await ensureWorkerSettings(runtime);
+  assert.equal(await readFile(join(dir,'active.ini'),'utf8'),'active');
+});
+
+test('all launch directories disable Agent without copying private settings or editing the installation',async t=>{
+  const {runtime,file,copy}=await prepareFixture(t);
+  const preference='AgentAutostart=true\nPrivateSetting=fixture-only\n';
+  const original=join(runtime,'agent_settings.ini');
+  await writeFile(original,preference);
+  const second=await prepareRecord(runtime,file);
+  for (const {cwd} of [copy,second])
+    assert.equal(await readFile(join(cwd,'agent_settings.ini'),'utf8'),'AgentAutostart=false\n');
+  assert.equal(await readFile(original,'utf8'),preference);
+});
+
+test('a fresh client rediscovers the same private desktop after a Studio to Run transition',async t=>{
+  const {runtime,copy}=await prepareFixture(t);
+  await bindRecord(runtime,{...copy,background:true,mode:'studio'},process.pid);
+  const studio=await recordSession(runtime);
+  assert.equal(studio.background,true);
+  await bindRecord(runtime,{...studio,mode:'run'},process.pid);
+  const run=await recordSession(runtime);
+  assert.equal(run.id,copy.id);
+  assert.equal(run.background,true);
+  assert.equal(run.mode,'run');
+});
 
 test('fresh launches isolate the BAS history and keep the original XML byte-for-byte',async t=>{
   const {runtime,file,copy}=await prepareFixture(t);

@@ -1,0 +1,71 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BAS Live · Панель проекта</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101519;color:#edf4f3;font:15px/1.5 system-ui,sans-serif}
+main{width:min(1260px,94%);margin:28px auto}header,section,footer{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header{border-bottom:1px solid #354349;padding-bottom:18px}header b{font-size:19px;letter-spacing:2px;color:#75efcf}
+code,#time{color:#a2b7c1}#time{margin-left:auto}h1{font-size:clamp(23px,3vw,40px);margin:25px 0 2px}
+section{margin:25px 0;align-items:stretch}section div,article{background:#192228;border:1px solid #314048;border-radius:14px;padding:18px;min-width:0}
+section div{flex:1;min-width:138px;color:#b1c9cc}strong{display:block;color:#89eacd;font-size:26px;margin-top:8px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+h2{font-size:16px;margin:0 0 12px}ul{list-style:none;padding:0;margin:0;max-height:300px;overflow:auto}
+li{font:13px/1.7 ui-monospace,Consolas,monospace;padding:8px 0;overflow-wrap:anywhere;border-top:1px solid #2a3940;color:#ccdbdf}
+li:first-child{border:0}li.bad{color:#ffad98}article.wide{grid-column:1/-1}
+button{color:#12211b;background:#89eacd;border:0;border-radius:8px;padding:9px 16px;cursor:pointer}
+img{max-width:100%;margin-top:16px;display:block}footer{margin-top:24px;color:#9bb2b9}small{color:#9bb2b9}
+@media(max-width:740px){.grid{grid-template-columns:1fr}}
+</style>
+<main><header><b>BAS LIVE</b><code id="version"></code><span id="time">Подключение…</span></header>
+<h1 id="project">Панель проекта</h1><small id="editor"></small><section id="metrics"></section>
+<div class="grid"><article><h2>Потоки</h2><ul id="workers"></ul></article><article><h2>Агенты</h2><ul id="agents"></ul></article>
+<article class="wide" id="preview" hidden><button id="capture">Получить снимок</button><img id="image" alt=""></article>
+<article><h2>Сетевые события</h2><ul id="events"></ul></article><article><h2>Действия MCP</h2><ul id="timeline"></ul></article>
+<article><h2>Контрольные точки</h2><ul id="checkpoints"></ul></article><article><h2>Автопилот</h2><ul id="pilot"></ul></article></div>
+<footer>Локальная панель · Только чтение · Обновляется каждые 5 секунд</footer></main>
+<script>
+const el=id=>document.getElementById(id)
+const token=location.hash.slice(1)
+history.replaceState(null,'','/')
+const get=async path=>{const r=await fetch(path,{headers:{Authorization:'Bearer '+token}});if(!r.ok)throw Error();return r}
+function list(id,rows,label){
+ const host=el(id)
+ host.replaceChildren()
+ for(const row of rows){
+   const li=document.createElement('li')
+   li.textContent=label(row)
+   if(row.error||row.status>=400||row.kind==='error')li.className='bad'
+   host.append(li)
+ }
+ if(!rows.length)host.textContent='Пока нет данных'
+}
+const time=x=>new Date(x).toLocaleTimeString('ru')
+async function load(){
+ try{
+  const v=await (await get('/state')).json()
+  el('project').textContent=v.project
+  el('version').textContent='MCP '+v.version
+  el('time').textContent='Обновлено в '+time(Date.now())
+  el('editor').textContent=v.editor?(v.editor.running?'Выполняется':'Пауза')+' · '+v.editor.fn+' · Блок '+v.editor.next+' · '+v.editor.actions+' действий':'Наблюдение за проектом'
+  const metrics=el('metrics')
+  metrics.replaceChildren()
+  for(const [name,value] of [['Агенты',v.agents.length],['Активные потоки',v.workers.filter(w=>w.active).length],['Подписки',v.subscriptions],['Память MCP',v.memoryMB+' МБ'],['Свободно',v.freeGB+' ГБ']]){
+    const card=document.createElement('div'),num=document.createElement('strong')
+    card.textContent=name;num.textContent=value;card.append(num);metrics.append(card)
+  }
+  el('preview').hidden=!v.images
+  list('agents',v.agents,a=>a.client+' · PID '+a.pid+' · '+a.version)
+  list('workers',v.workers,w=>w.worker+' · '+(w.paused?'Пауза':w.phase)+' · '+w.block+' '+(w.error||''))
+  list('events',v.events.reverse(),r=>time(r.time)+'  '+r.method+'  '+(r.status||r.phase)+'  '+r.url)
+  list('timeline',v.timeline.reverse(),r=>time(r.time)+'  '+r.kind+' '+(r.action||''))
+  list('checkpoints',v.checkpoints,c=>new Date(c.time).toLocaleString('ru')+'  '+c.name)
+  list('pilot',v.pilot,p=>p.status+' · Запуск '+p.run+' · '+p.actions+' действий')
+ }catch{el('time').textContent='Нет связи с проектом'}
+ setTimeout(load,5000)
+}
+el('capture').onclick=async()=>{
+ const img=el('image')
+ try{const b=await (await get('/image')).blob();if(img.src)URL.revokeObjectURL(img.src);img.src=URL.createObjectURL(b)}
+ catch{img.removeAttribute('src');img.alt='Снимок недоступен'}
+}
+load()
+</script></html>

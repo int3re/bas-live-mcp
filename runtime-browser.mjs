@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { join, win32 } from 'node:path';
+import {recordSession} from './record-session.mjs';
 
 // Only numeric identifiers from the prepared BAS project's IPC cross stdin.
 // Never expose command lines or enumerate targets belonging to other browsers.
@@ -19,7 +20,9 @@ function Get-BasEndpoint([int]$hostId, [int]$workerId) {
     if ([IO.Path]::GetFileName($app.ExecutablePath) -notin @('BrowserAutomationStudio.exe','FastExecuteScript.exe')) { return }
     $dir = [IO.Path]::GetDirectoryName($app.ExecutablePath)
     $workerDir = [IO.Path]::GetDirectoryName($worker.ExecutablePath)
-    if ([IO.Path]::GetDirectoryName($workerDir) -ne $dir -or [IO.Path]::GetFileName($workerDir) -notmatch '^Worker\.\d+$' -or [IO.Path]::GetFileName($worker.ExecutablePath) -ne 'Worker.exe') { return }
+    $workerRoot = [IO.Path]::GetDirectoryName($workerDir)
+    if ($workerRoot -ne $dir -and $app.Name -ne 'BrowserAutomationStudio.exe') { return }
+    if ([IO.Path]::GetFileName($workerDir) -notmatch '^Worker\.\d+$' -or [IO.Path]::GetFileName($worker.ExecutablePath) -ne 'Worker.exe') { return }
     $exe = [IO.Path]::Combine($workerDir, 'chrome', 'worker.exe')
     $escaped = $exe.Replace('\','\\').Replace("'","\'")
     $children = @(Get-CimInstance -ClassName Win32_Process -Property ProcessId,ExecutablePath,CommandLine,CreationDate -Filter "ParentProcessId=$workerId AND Name='worker.exe' AND ExecutablePath='$escaped'")
@@ -30,7 +33,7 @@ function Get-BasEndpoint([int]$hostId, [int]$workerId) {
     if ($port -lt 1024 -or $port -gt 65535) { return }
     $listen = @(Get-CimInstance -Namespace root/StandardCimv2 -ClassName MSFT_NetTCPConnection -Property OwningProcess -Filter "LocalAddress='127.0.0.1' AND LocalPort=$port AND State=2")
     if ($listen.Count -ne 1 -or $listen[0].OwningProcess -ne $children[0].ProcessId) { return }
-    return @{port=$port;dir=$dir}
+    return @{port=$port;dir=$dir;workerRoot=$workerRoot}
 }
 # Initialize CIM providers with deliberately nonexistent identifiers.
 try {
@@ -48,6 +51,16 @@ while ($null -ne ($line = [Console]::ReadLine())) {
 
 const validId = n => Number.isInteger(n) && n > 0 && n <= 2147483647;
 const unavailable = () => Error('Браузер проекта BAS ещё не готов или его принадлежность не подтверждена.');
+
+// Studio launches Worker from the private session's junction. Accept this
+// layout only for the live, manifest-bound host. Compiled hosts stay local.
+export async function verifyWorkerRoot(pid,dir,workerRoot,lookup=recordSession) {
+  if (typeof workerRoot!=='string' || !win32.isAbsolute(workerRoot)) return false;
+  const same=(a,b)=>win32.normalize(a).toLowerCase()===win32.normalize(b).toLowerCase();
+  if (same(dir,workerRoot)) return true;
+  const live=await lookup(dir);
+  return !!live && live.background===true && live.pid===pid && same(live.cwd,workerRoot);
+}
 
 export function createLocator() {
   const pending = new Map();
@@ -89,7 +102,7 @@ export function createLocator() {
         const {port,dir} = reply.result || {};
         if (!Number.isInteger(port) || port < 1024 || port > 65535 || typeof dir !== 'string' || !win32.isAbsolute(dir))
           job.reject(unavailable());
-        else job.resolve({port,dir});
+        else job.resolve({port,dir,workerRoot:reply.result.workerRoot});
       }
     });
   }
@@ -101,11 +114,14 @@ export function createLocator() {
       const child = proc;
       if (!child?.stdin.writable || pending.size >= 8) throw unavailable();
       const id = ++sequence;
-      return new Promise((resolve,reject) => {
+      const endpoint=await new Promise((resolve,reject) => {
         const timer = setTimeout(()=>disconnect(child),4500);
         pending.set(id,{resolve,reject,timer});
         child.stdin.write(id + ':' + pid + ':' + browserPid + '\n');
       });
+      const {port,dir,workerRoot}=endpoint;
+      if (!(await verifyWorkerRoot(pid,dir,workerRoot))) throw unavailable();
+      return {port,dir};
     },
     close() { closed=true; disconnect(proc); }
   };

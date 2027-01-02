@@ -1,10 +1,11 @@
+import {fastWorkspace,testEngine,startSession,trackFixture,finishSession} from './session-storage.mjs';
 // Manual integration test for an isolated FastExecuteScript distribution.
 // The only executable input is our bundled demo plus the fixed fixture below.
 // Never replace an existing project.xml, stop a BAS process, or use the network.
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
+import {launchBackground} from './background-desktop.mjs';
 import {constants} from 'node:fs';
-import {copyFile,lstat,mkdir,readFile,realpath,unlink,writeFile} from 'node:fs/promises';
+import {copyFile,lstat,readFile,unlink,writeFile} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -13,14 +14,9 @@ import {withClient} from './client.mjs';
 import {compileWorkerBlock} from './worker-forms.mjs';
 import {exportWorkerXml,parseWorkerXml} from './worker-xml.mjs';
 
-assert.ok(process.env.BAS_RUNTIME,'Set BAS_RUNTIME to an isolated lab distribution.');
-const dir=await realpath(process.env.BAS_RUNTIME);
-assert.match(dir,/[\\/]\.lab[\\/]/i,'Only a disposable FastExecuteScript under .lab is allowed.');
-const engine=await realpath(join(dir,'FastExecuteScript.exe'));
-assert.equal(engine.toLowerCase(),join(dir,'FastExecuteScript.exe').toLowerCase());
-const entry=join(dir,'project.xml');
+let sandbox,entry;
 const tmp=fileURLToPath(new URL('./.lab/worker-'+randomUUID()+'/',import.meta.url));
-await mkdir(tmp,{recursive:true});
+await startSession(tmp,'fixture');
 const input=join(tmp,'source.xml');
 const library=process.argv.includes('--no-library') ? undefined : join(tmp,'palette.xml');
 const paths=join(tmp,'result-').replaceAll('\\','/');
@@ -48,6 +44,7 @@ const xml=exportWorkerXml(base,[{mode:'before',anchor:100,id:101,
   ...compileWorkerBlock('sleep',{sleepfromto:10500})}]);
 assert.deepEqual(parseWorkerXml(xml).map(r=>[r.id,r.action]),[[101,'sleep'],[100,'setvariable'],[102,'raw']]);
 await writeFile(input,xml,{flag:'wx'});
+await trackFixture(input);
 const encode=dat=>'/*Dat:'+Buffer.from(JSON.stringify(dat)).toString('base64')+'*/';
 const branch={s:'if',v:1,d:[{id:'IfExpression',type:'constr',data:'true',class:'expression'}]};
 const childBlock=compileWorkerBlock('setvariable',{SetVariableName:'BRANCH',SetVariableValue:123});
@@ -58,7 +55,10 @@ const palette=demo.replace(/section_start\("",100\)![\s\S]*?section_end\(\)!/,()
   '})!', 'section_end()!',
   'section_start("", 203)!',encode(delayed.dat),delayed.code,'section_end()!'
 ].join('\n'));
-if (library) await writeFile(library,palette,{flag:'wx'});
+if (library) {
+  await writeFile(library,palette,{flag:'wx'});
+  await trackFixture(library);
+}
 
 let child,exit,installed,bytes;
 async function naturalExit() {
@@ -86,6 +86,7 @@ const value=(fields,name)=>fields.find(f=>f.id===name)?.data;
 try {
   await withClient(call=>withClient(async second=>{
     const {project,mode,forms,libraryTemplates}=await call('bas_worker_prepare',{project:input,library});
+    await trackFixture(project);
     assert.ok(forms>58);
     assert.equal(libraryTemplates,library?3:0);
     const branchSchema=await call('bas_worker_schema',{project,action:'if'});
@@ -95,13 +96,14 @@ try {
     assert.equal(mode,'runtime');
     assert.equal(await readFile(input,'utf8'),xml);
     bytes=await readFile(project);
+    sandbox=await fastWorkspace(testEngine());
+    entry=sandbox.entry;
     await copyFile(project,entry,constants.COPYFILE_EXCL);
+    await sandbox.track();
     installed=await lstat(entry);
-    child=spawn(engine,['--silent'],{cwd:dir,windowsHide:true,stdio:'ignore'});
-    exit=new Promise((resolve,reject)=>{
-      child.once('exit',(code,signal)=>resolve({code,signal}));
-      child.once('error',reject);
-    });
+    child=await launchBackground('runtime',{cwd:sandbox.dir});
+    exit=child.done;
+    await sandbox.bind(child.pid);
     let workers=[];
     const until=Date.now()+24000;
     while (Date.now()<until && child.exitCode===null) {
@@ -219,14 +221,19 @@ try {
     console.log('PASS. One compiled run, two independent workers and clients, stale write rejected, separate native exports.');
   }));
 } finally {
-  if (exit && child.exitCode===null && child.signalCode===null) {
-    try { await naturalExit(); }
-    catch (error) { child.unref(); throw error; }
-  }
-  if (installed) {
-    const now=await lstat(entry);
-    assert.ok(now.isFile() && now.dev===installed.dev && now.ino===installed.ino,'Lab entry was replaced. Keeping it.');
-    assert.deepEqual(await readFile(entry),bytes,'Lab entry was modified. Keeping it.');
-    await unlink(entry);
+  try {
+    if (exit && child.exitCode===null && child.signalCode===null) {
+      try { await naturalExit(); }
+      catch (error) { child.unref(); throw error; }
+    }
+    if (installed) {
+      const now=await lstat(entry);
+      assert.ok(now.isFile() && now.dev===installed.dev && now.ino===installed.ino,'Lab entry was replaced. Keeping it.');
+      assert.deepEqual(await readFile(entry),bytes,'Lab entry was modified. Keeping it.');
+      await unlink(entry);
+    }
+  } finally {
+    await sandbox?.close();
+    await finishSession(tmp);
   }
 }

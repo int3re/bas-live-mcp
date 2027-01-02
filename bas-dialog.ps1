@@ -235,21 +235,45 @@ function Find-BasPrompt($request) {
             }
         }
     }
+    if ($apps.Count -eq 1 -and $request.recordFile -and $apps[0].Id -eq $request.recordPid) {
+        $app=$apps[0]
+        $handle=[BasDialogWindows]::ProjectWindow($app.Id,$true)
+        $record=[BasDialogWindows]::ReadRecordFile($handle,$app.Id,$request.recordFile)
+        if ($record) {
+            $id=Get-DialogId $app $handle ('record-save/'+$request.recordFile)
+            if ($request.recordSaveId) {
+                if ($record.Modified -and $request.recordSaveId -ceq $id) {
+                    try {
+                        if ([BasDialogWindows]::InvokeRecordSave($handle,$app.Id,$request.recordFile)) {
+                            return @{state='invoked';pid=$app.Id;controlId=$id}
+                        }
+                    } catch {return @{state='result_unknown'}}
+                }
+                return @{state='not_started'}
+            }
+            return @{state='clear';pid=$app.Id;recordModified=$record.Modified;controlId=$id}
+        }
+    }
     if ($apps.Count -eq 1 -and $request.studio) {
         $app=$apps[0]
-        $handle=[BasDialogWindows]::ProjectWindow($app.Id)
+        $handle=[BasDialogWindows]::ProjectWindow($app.Id,$false)
         $bar=[BasDialogWindows]::ReadToolbar($handle,$app.Id)
         if ($bar) {
-            $id=Get-DialogId $app $handle ('toolbar/'+$bar.Action+'/'+$bar.Name)
-            if ($request.targetPid -eq $app.Id -and $request.studioAction -ceq $bar.Action -and
+            $id=Get-DialogId $app $handle ('toolbar/'+$bar.Action+'/'+$bar.Name+'/'+$bar.ProjectPath+'/'+$bar.CanRecord)
+            $allowed=$request.studioAction -ceq $bar.Action -or ($request.studioAction -ceq 'record' -and $bar.CanRecord)
+            if ($request.targetPid -eq $app.Id -and $allowed -and
                 $request.controlId -ceq $id -and $request.projectName -ceq $bar.Name) {
                 try {
-                    if ([BasDialogWindows]::InvokeToolbar($handle,$app.Id,$bar.Name,$bar.Action)) {
+                    if ([BasDialogWindows]::InvokeToolbar($handle,$app.Id,$bar.Name,$request.studioAction,$bar.ProjectPath)) {
                         return @{state='invoked';controlId=$id}
                     }
                 } catch { return @{state='result_unknown'} }
             }
-            return @{state='toolbar';pid=$app.Id;controlId=$id;projectName=$bar.Name;action=$bar.Action}
+            return @{state='toolbar';pid=$app.Id;controlId=$id;projectName=$bar.Name;action=$bar.Action;canRecord=$bar.CanRecord;projectPath=$bar.ProjectPath}
+        }
+        $titleHandle=[BasDialogWindows]::ProjectWindow($app.Id,$true)
+        if ($titleHandle -ne [IntPtr]::Zero) {
+            return @{state='clear';pid=$app.Id;recordName=[BasDialogWindows]::RecordTitle($titleHandle);recordModified=[BasDialogWindows]::TitleModified($titleHandle)}
         }
     }
     if ($apps.Count -eq 1) { return @{state='clear';pid=$apps[0].Id} }

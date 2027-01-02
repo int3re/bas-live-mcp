@@ -1,18 +1,36 @@
 // Runs in the BAS scenario view. No free variables from Node or page-supplied scripts.
 export async function editorRequest(op, input, nativeBatch, liveNative, route) {
   if (typeof _BASHelper === 'undefined' || !_BASHelper || typeof _TaskCollection === 'undefined' ||
-      typeof _BASHelper.ProjectEditVersion !== 'function') throw Error('BAS ещё загружается или версия несовместима. Требуется BAS 31.3.4.');
+      typeof _BASHelper.ProjectEditVersion !== 'function') throw Error('BAS ещё загружается или версия несовместима. Проверены BAS 31.3.4 и 31.5.0.');
   const api = _BASHelper;
   const project = () => String(_ProjectFileName || '').replace(/\\/g, '/');
   const revision = () => api.ProjectEditVersion().edit_revision;
   const playing = () => Boolean(_GobalModel.get('isscriptexecuting'));
-  const editing = () => Boolean(_MainView._ProjectEditBatchActive || _MainView.isEdit ||
+  const updating = () => Boolean(window.BrowserAutomationStudio_IsUpdateProjectActionsTakesPlace ||
+    (window._ActionUpdater && window._ActionUpdater.model.get('isStarted')) || window.__basLiveMcpBusy==='upgrade');
+  const editing = () => Boolean(updating() || _MainView._ProjectEditBatchActive || _MainView.isEdit ||
     (window._BASTests && window._BASTests.busy) || _GobalModel.get('isexecutionaborting'));
   const busy = () => Boolean(playing() || _GobalModel.get('istaskexecuting') || editing());
   const liveAllowed = () => playing() && !editing() && !_GobalModel.get('isstepnextactivated') &&
     !_GobalModel.get('run_only_one_enabled') && typeof window._BASHelperDebugBoundary!=='function';
+  const updateState = () => {
+    const source=String(window._ScriptEngineVersion || ''), target=String(window._ApplicationEngineVersion || '');
+    const u=window._ActionUpdater && window._ActionUpdater.model;
+    const status=window.__basMcpActionUpdate;
+    if (status && status.project===project() && status.source===source && status.target===target &&
+        status.sequence===(u && u.runSequence||0)) return {...status,project:undefined};
+    const total=u?u.get('tasks').length:0, completed=u?u.get('successCount'):0, errors=u?u.get('errorsCount'):0;
+    const valid=v=>/^\d+\.\d+\.\d+$/.test(v);
+    const cmp=valid(source)&&valid(target)?target.localeCompare(source,'en',{numeric:true}):null;
+    const phase=updating()?'updating':errors?'errors':cmp===null?'unknown':cmp<0?'downgrade':
+      cmp===0?'current':total && completed===total?'check_scope':'pending';
+    return {source,target,phase,total,completed,errors};
+  };
   const state = () => ({
     project: project(), revision: revision(), busy: busy(), running:playing(),
+    actionUpdate:updateState(),
+    ...(window.__basMcpLastSave && window.__basMcpLastSave.project===project() && window.__basMcpLastSave.revision===revision() ?
+      {autoSave:window.__basMcpLastSave.result}:{}),
     canEditNative:(!busy() || liveAllowed()) && (!window.__basLiveMcpBusy || window.__basLiveMcpBusy===op) &&
       !_UndoManager.CurrentChanges.length && !window.BrowserAutomationStudio_IsUpdateProjectActionsTakesPlace,
     actions: Math.max(0, _TaskCollection.length - 1),
@@ -25,29 +43,60 @@ export async function editorRequest(op, input, nativeBatch, liveNative, route) {
     if (input.revision && revision() !== input.revision) throw Error('Версия сценария изменилась. Перечитайте bas_read и используйте новую revision.');
   }
   assertTarget();
+  if (op==='saveReport') {
+    window.__basMcpLastSave={project:project(),revision:input.revision,result:input.result};
+    return {ok:true};
+  }
   const idOf = t => Number(t.get('id'));
   const parentOf = t => Number(t.get('parentid') || 0);
   const isContainer = t => IsFunctionNode(idOf(t)) || /\bsection_insert\s*\(/.test(String(t.get('code') || ''));
   const tasks = () => _TaskCollection.filter(t => idOf(t) > 0);
+  if (op==='capture' || op==='upgrade') {
+    if (!input.revision || busy() || window.__basLiveMcpBusy || _UndoManager.CurrentChanges.length ||
+        _UndoManager.IsUpdating || window.BrowserAutomationStudio_StopSaveToUndoManager)
+      throw Error('Редактор занят или есть незавершённые правки. Сверьте bas_status.');
+    if (op==='upgrade') {
+      // The fourth argument is a fixed function supplied by connection.mjs.
+      nativeBatch(input,{api,project,revision,assertTarget,updateState});
+      return state();
+    }
+    const script=GenerateCode(_TaskCollection.toJSON(),_GobalModel.toJSON());
+    const structure=tasks().map(t=>[idOf(t),parentOf(t),IsFunctionNode(idOf(t))?'function':(api.TaskDat(t)||{}).s||'raw']);
+    assertTarget();
+    return {...state(),script,structure};
+  }
   function get(id) {
     const t = id > 0 && FindTaskById(id);
     if (!t || idOf(t) !== id) throw Error('Нет действия ' + id + '. Перечитайте bas_read.');
     return t;
   }
+  function attributes(t) {
+    const meta={donotexecuteduringrecord:!!t.get('donotexecuteduringrecord'),
+      color:String(t.get('color')||''),is_fold:!!t.get('is_fold'),is_favorite:!!t.get('is_favorite')};
+    if(IsFunctionNode(idOf(t))){
+      const raw=t.get('fd')||'{}';
+      try {meta.fd=typeof raw==='string'?JSON.parse(raw):raw;}
+      catch(e){throw Error('Некорректный fd функции '+idOf(t));}
+    }
+    return meta;
+  }
   function describe(t, details) {
     const dat = api.TaskDat(t);
     const code = String(t.get('code') || '').replace(/^\s*\/\*Dat:[^*]+\*\/\s*/, '');
     const row = { id: idOf(t), parentId: parentOf(t), type: dat && dat.s || (IsFunctionNode(idOf(t)) ? 'function' : 'raw'),
-      comment: String(t.get('name') || '').slice(0, 256), container: isContainer(t), codeChars: code.length };
+      comment: String(t.get('name') || '').slice(0, 256), container: isContainer(t), codeChars: code.length,
+      attributes:attributes(t) };
     if (details) {
       const offset = input.offset || 0;
       row.code = code.slice(offset, offset + 32000);
       row.nextOffset = offset + row.code.length < code.length ? offset + row.code.length : null;
       if (dat && dat.s === 'custom') {
-        const f = dat.d.find(x => x.id === 'Code');
-        if (f && f.data !== code && typeof f.data === 'string') {
+        const f = (dat.d||[]).find(x => x.id === 'Code');
+        if (f && typeof f.data === 'string') {
           row.source = f.data.slice(offset, offset + 32000);
           row.sourceChars = f.data.length;
+          row.dat={s:dat.s,v:dat.v,d:[{id:'Code',type:f.type,class:f.class,data:row.source}]};
+          row.fields=[{id:'Code',type:f.type,class:f.class}];
           if (offset + 32000 < f.data.length) row.nextOffset = offset + 32000;
         }
       } else if (dat && Array.isArray(dat.d)) {
@@ -56,12 +105,28 @@ export async function editorRequest(op, input, nativeBatch, liveNative, route) {
     }
     return row;
   }
+  if(op==='meta'||(op==='nativeInfo' && input.readHeader && input.id && IsFunctionNode(input.id))){
+    const t=input.id?get(input.id):api.FindFunctionTaskByName(input.name);
+    if(!t || (input.name && !IsFunctionNode(idOf(t))))throw Error('Функция не найдена.');
+    const result={...state(),id:idOf(t),attributes:attributes(t)};
+    if(IsFunctionNode(idOf(t))){
+      result.name=t.get('name');
+      result.schema=api.ParseFunctionData(JSON.stringify(result.attributes.fd));
+      result.schema.rv=result.attributes.fd.rv||'';
+      if(op==='nativeInfo')result.functionHeader=true;
+    }
+    return result;
+  }
   if (op === 'nativeInfo') {
     const target = input.id ? get(input.id) : null;
     const dat = target && api.TaskDat(target);
     if (target && (!dat || !dat.s || dat.role === 'slave' || IsFunctionNode(input.id)))
       throw Error('Укажите обычное действие BAS. Для Else меняйте родительский If.');
-    return { ...state(), ids:Object.keys(_A), dat, comment:target && target.get('name') };
+    const field=dat && dat.d && dat.d.find(f=>f.id==='FunctionName');
+    const name=input.functionName || (field && field.data);
+    const fn=name && api.FindFunctionTaskByName && api.FindFunctionTaskByName(name);
+    return { ...state(), ids:Object.keys(_A), dat, comment:target && target.get('name'),
+      attributes:target && attributes(target),functionProperties:fn && attributes(fn).fd };
   }
   if (op === 'read') {
     if (input.id) return { ...state(), action: describe(get(input.id), true) };
@@ -81,7 +146,7 @@ export async function editorRequest(op, input, nativeBatch, liveNative, route) {
     if (op === 'http') return { busy:true };
     throw Error('BAS занят. Дождитесь паузы и закройте окно редактирования действия.');
   }
-  if (op === 'edit' || op === 'native' || op === 'step' || op === 'run' || op === 'backup' || op === 'undo') {
+  if (op==='v2' || op === 'edit' || op === 'native' || op === 'step' || op === 'domOutput' || op === 'run' || op === 'backup' || op === 'undo') {
     if (!input.revision) throw Error('Для этой операции нужна revision.');
     if (_UndoManager.CurrentChanges.length) throw Error('В BAS есть незавершённые правки.');
   }
@@ -121,6 +186,7 @@ export async function editorRequest(op, input, nativeBatch, liveNative, route) {
   }
   if (!diagnostic) window.__basLiveMcpBusy = op;
   try {
+    if (op==='v2') return await nativeBatch(input,{api,get,idOf,parentOf,tasks,state,checked,assertTarget,attributes,isContainer,busy});
     if (op === 'edit' || op === 'native') {
       const instruction = op==='edit' && edit();
       const before = new Set(tasks().map(idOf));
@@ -144,7 +210,7 @@ export async function editorRequest(op, input, nativeBatch, liveNative, route) {
       if (current.edit_saves !== input.undoEnd.edit_saves || current.data_seq !== input.undoEnd.data_seq)
         throw Error('История BAS изменилась. Автоматическая отмена отклонена.');
       const r = checked(api.ProjectRestoreQuick({start_state:input.undoStart,expected_state:input.undoEnd}));
-      return { ...state(), restored:r.restored };
+      return { ...state(), restored:r.restored,redoBaseline:api.ProjectGetUndoState() };
     }
     if (op === 'backup') {
       const r = checked(await api.ProjectBackup());
@@ -181,6 +247,32 @@ export async function editorRequest(op, input, nativeBatch, liveNative, route) {
       return { ...state(), stop:r.stop_reason, detail:r.stop_details, elapsedMs:r.elapsed_ms,
         executed:r.stop_reason === 'steps_done' ? r.executed_steps : undefined,
         stoppedAt:r.stopped_at_action_id, lines:r.log || [] };
+    }
+    if (op === 'domOutput') {
+      // Only a server-side DOM read can reach this branch. Derive the target
+      // again from the exact selected block. No public variable setter.
+      const dat=api.TaskDat(get(input.id));
+      const fields={waitelement:null,exist:'Save',text:'SaveText',length:'Save'};
+      if (!dat || !Object.prototype.hasOwnProperty.call(fields,dat.s) ||
+          JSON.stringify(dat)!==JSON.stringify(input.dat) || state().nextActionId!==input.nextActionId)
+        throw Error('Блок или точка выполнения изменились. Проверьте bas_status.');
+      if (dat.s==='waitelement') {
+        if (input.value!==true || input.name!==undefined) throw Error('Некорректный результат ожидания.');
+        return state();
+      }
+      const field=dat.d.find(f=>f.id===fields[dat.s] && f.type==='var');
+      const name=field && field.data;
+      if (!name || name!==input.name || !/^[A-Z_][A-Z_0-9]{0,127}$/.test(name) ||
+          /^(?:__|VAR_)|^(?:prototype|constructor|hasOwnProperty)$/i.test(name) ||
+          (dat.s==='text' && (typeof input.value!=='string' || input.value.length>32000)) ||
+          (dat.s==='length' && (!Number.isSafeInteger(input.value) || input.value<0)) ||
+          (dat.s==='exist' && typeof input.value!=='boolean')) throw Error('Некорректный результат чтения DOM.');
+      const r=checked(await api.ProjectDebugSetVariables({scope:'ordinary',variables:{[name]:input.value}}));
+      assertTarget();
+      if (r.success!==true || r.scope!=='ordinary' || !r.set || r.set[0]!==name || busy() ||
+          state().nextActionId!==input.nextActionId)
+        throw Error('Проверьте bas_variables и точку выполнения. Не повторяйте действие автоматически.');
+      return state();
     }
     if (op === 'variables') {
       const r = checked(await api.ProjectDebugGetVariables({names:input.names, max_length:input.maxLength}));

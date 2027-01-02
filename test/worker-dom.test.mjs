@@ -134,7 +134,7 @@ test('failed original reads preserve BAS fallback, invalid adapter replies canno
 
 test('only registered read forms are routed to DevTools',async()=>{
   const {forms}=await installed();
-  const js=templateSource(forms);
+  const js=templateSource(forms,'cdp');
   const map=JSON.parse(/GLOBAL\.__basMcpDomTypes=(.*);/.exec(js)[1]);
   assert.equal(map[forms.find(t=>t.action==='text').key],'text');
   for(const name of ['typeelement','click','set_attr','clear']) assert.ok(!Object.values(map).includes(name));

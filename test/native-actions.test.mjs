@@ -194,7 +194,7 @@ test('schema masks sensitive values and query strings and returns only controls 
   ]};
   const c=offline(get,{dat,comment:'Проверка token=MASK_COMMENT',busy:true});
   const info=await inspectNative(c,target);
-  assert.deepEqual(c.reads,[target,{project:target.project,revision:target.revision}]);
+  assert.deepEqual(c.reads,[{...target,readHeader:true},{project:target.project,revision:target.revision}]);
   assert.equal(info.busy,true);
   assert.equal(info.options.timeout,7000);
   assert.equal(field(info.fields,'Value').data,'https://example.test/path');
@@ -206,13 +206,21 @@ test('schema masks sensitive values and query strings and returns only controls 
   assert.match(field(dat.d,'Headers').data,/MASK_HEADER/);
 });
 
-test('schema and edits reject disabled actions, unsupported aliases, custom code and mismatched types',async()=>{
+test('custom has a readable schema but only bas_edit may write it',async()=>{
+  const custom=offline(get,{ids:['custom'],dat:{s:'custom',d:[{id:'Code',data:'log(123)'}]}});
+  const schema=await inspectNative(custom,target);
+  assert.equal(schema.fields[0].data,'log(123)');
+  assert.equal(schema.editTool,'bas_edit');
+  await assert.rejects(inspectNative(custom,{...target,mode:'update',action:'CUSTOM'},true),/bas_edit/);
+  assert.equal(custom.renders.length,0);
+});
+
+test('schema and edits reject disabled actions, unsupported aliases and mismatched types',async()=>{
   const c=offline(get,{ids:['custom',get.action,'load'],dat:{s:get.action,d:[]}});
   for (const editing of [false,true]) {
     for (const action of ['Excel_CreateFile','createOrClearExcelFile','missing']) {
       await assert.rejects(inspectNative(c,{project:target.project,action},editing),/отсутствует/);
     }
-    await assert.rejects(inspectNative(c,{project:target.project,action:'CUSTOM'},editing),/bas_edit/);
     await assert.rejects(inspectNative(c,{...target,mode:'update',action:'load'},editing),/replace/);
   }
   assert.equal(c.renders.length,0);

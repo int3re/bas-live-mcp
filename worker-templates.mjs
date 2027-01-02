@@ -1,6 +1,7 @@
 // Static native BAS templates. The generated JS is compiled by BAS as part
 // of the project's Initialize section. A revision carries typed values only.
 import {typedControls} from './worker-forms.mjs';
+import {domSignature,studioDom} from './studio-dom.mjs';
 import {validateAi,exactAiControls} from './worker-local-ai.mjs';
 import {validateClipboard} from './worker-clipboard.mjs';
 import {regionalActions,validateRegion,exactRegionControls} from './worker-regionalforms.mjs';
@@ -187,27 +188,7 @@ function bind(code,dat) {
   return {fields,parts};
 }
 
-// Studio and the offline exporter spell the same CSS string differently.
-// Compare only complete recognized statements. Never normalize inside a literal.
-function domSignature(code) {
-  const tokens=/"(?:\\.|[^"\\])*"|[a-zA-Z_$][\w$]*|\d+|[().,=;!{}]|&&|\s+/gy;
-  const result=[];
-  for (const line of code.trim().split(/\r?\n/)) {
-    if (!line.trim() || line.trim()==='/*Browser*/') continue;
-    const statement=[];
-    tokens.lastIndex=0;
-    while (tokens.lastIndex<line.length) {
-      const match=tokens.exec(line);
-      if (!match) return;
-      const token=match[0];
-      if (!token.trim()) continue;
-      statement.push(token[0]==='"'?JSON.stringify(JSON.parse(token)):token);
-    }
-    if (statement.at(-1)===';') statement.pop();
-    result.push(statement);
-  }
-  return JSON.stringify(result);
-}
+
 function compatibleForm(installed,dat,code) {
   const moduleCall=installed && (browserActions.includes(installed.action) || localQueueActions.includes(installed.action) ||
     installed.fields.some(d=>d.acquireResource) || installed.action==='Checksum_RSAEncrypt' ||
@@ -215,7 +196,12 @@ function compatibleForm(installed,dat,code) {
     installed.localRule || installed.module==='IdleEmulation' || installed.localClipboard || installed.regional || installed.action==='user_notification_web_interface_eval' ||
     ['get_system_path','template','user_notification_user_input','user_notification_manual_browser_control','timezones_set_timezone',...projectCalls].includes(installed.action));
   if (!installed || dat.f?.length || (dat.p && !installed.selectorId) ||
-      (dat.uw==='1' && !installed.dom && !moduleCall) || ['ut','uto','um','ue','usp'].some(k=>dat[k]==='1')) return;
+      (dat.uw==='1' && !installed.dom && !moduleCall) || ['ut','um','ue','usp'].some(k=>dat[k]==='1')) return;
+  const studio=installed.dom && installed.selectorId && ['waitelement','text','exist','xml','linkurl','attr','style'].includes(installed.action);
+  const timed=dat.uto==='1';
+  if (timed && (!studio || installed.action==='exist')) return;
+  if (installed.dom && (dat.d?.length!==installed.fields.length-(installed.selectorId?1:0) ||
+      dat.d.some(d=>d.type==='check' && typeof d.data!=='boolean'))) return;
   if (moduleCall && !installed.localRule && (installed.localFtp?!exactFtpControls(installed,dat):
       installed.regional?!exactRegionControls(installed,dat):
       installed.localAI?!exactAiControls(installed,dat):
@@ -248,6 +234,14 @@ function compatibleForm(installed,dat,code) {
       return candidate;
     }
     const compiled=compileTemplate(candidate).code;
+    if (studio) {
+      const folded={...candidate,studioDom:true};
+      const source=compileTemplate(folded).code;
+      if (normalize(source)===normalize(code)) return folded;
+      const signature=domSignature(source);
+      if (signature && signature===domSignature(code)) return folded;
+    }
+    if (timed) return;
     if (normalize(compiled)===normalize(code)) return candidate;
     if (installed.fields.some(f=>f.pureName) && matchesPure(candidate,code)) return candidate;
     if (installed.dom) {
@@ -422,6 +416,13 @@ export function compileTemplate(form,fields={},body) {
       ...(['length','waitelement','loopelement'].includes(action)?{}:{we:action!=='exist',fa:action!=='exist'})};
   }
   let head=render(form,p=>js[p.id]);
+  let domTimeoutMs;
+  if (form.studioDom) {
+    merged.p={...base.p,css:f[selector]};
+    const studio=studioDom(form,f,head);
+    head=studio.code;
+    domTimeoutMs=studio.timeoutMs;
+  }
   // Studio indexes the literal target of a synchronous call. The live
   // dispatcher is only needed in the prepared bridge, never in the export.
   if (action==='executefunction' && form.fields.some(d=>d.functionName)) {
@@ -436,7 +437,7 @@ export function compileTemplate(form,fields={},body) {
   return {dat:merged,code:head+(form.tail || ''),template:form.key,container:!!form.container,selector,
     ...(form.container?{head,children:form.children}:{}),
     op:form.endAction?{action:form.updateOnly?'__endMessage':'__end',key:form.key,kind:action,f}:
-      {action:'__template',key:form.key,f}};
+      {action:'__template',key:form.key,f,...(domTimeoutMs?{domTimeoutMs}:{})}};
 }
 export function liveHeader(form) {
   const js=form.condition?{}:typedControls(form.action,form.fields).js;
@@ -446,11 +447,11 @@ export function liveHeader(form) {
     return p.variable?'GLOBAL['+val+']':val;
   });
 }
-export function templateSource(forms) {
+export function templateSource(forms,domSource='native') {
   const lines=['GLOBAL.__basMcpLibrary={};'];
   const ends=forms.filter(f=>f.endAction);
   if (ends.length) lines.push('GLOBAL.__basMcpEnds='+JSON.stringify(Object.fromEntries(ends.map(f=>[f.key,f.action])))+';');
-  const reads=forms.filter(t=>t.dom);
+  const reads=domSource==='cdp'?forms.filter(t=>t.dom):[];
   if (reads.length) {
     const defaults=Object.fromEntries(reads.filter(t=>t.key.startsWith('p')).map(t=>[t.sourceId,compileTemplate(t).op]));
     const literal=obj=>JSON.stringify(obj).replace(/[<>!/\u2028\u2029]/g,ch=>'\\u'+ch.charCodeAt(0).toString(16).padStart(4,'0'));
@@ -469,7 +470,7 @@ export function templateSource(forms) {
     const tail=(form.tail || '').replace(/^[ \t]*section_(?:start|end|insert)\s*\(.*\)\s*!?;?[ \t]*\r?$/gm,'')
       .replace(/\/\*Dat:[A-Za-z0-9+/=]+\*\//g,'');
     if (/\bsection_(?:insert|start|end)\s*\(/.test(tail)) throw Error('Неподдерживаемая структура вложенного действия.');
-    if (form.body && form.action==='loopelement') {
+    if (reads.length && form.body && form.action==='loopelement') {
       // The DOM provider obtains a document-specific count. BAS owns the
       // native iterator, its callback and the FOR_EACH_CSS variable.
       const start=head.indexOf('_do_with_params(');

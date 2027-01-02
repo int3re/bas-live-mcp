@@ -5,10 +5,18 @@ import { channel } from './devtools.mjs';
 import {recordSession,asSource,asWorking} from './record-session.mjs';
 import { controlExpression } from './traffic-client.mjs';
 import { editorRequest } from './editor.mjs';
+import { updateActions } from './action-update.mjs';
+import {editorTools} from './v2-editor.mjs';
 import { nativeForm } from './native-form.mjs';
 import { nativeBatch } from './native-batch.mjs';
 import { liveNative } from './live-native.mjs';
 import { routeNext } from './live-boundary.mjs';
+import {runEditorProgram,preflightEditor} from './editor-program.mjs';
+
+const main=['editor.mjs',editorRequest];
+const native=[['native-batch.mjs',nativeBatch],['live-native.mjs',liveNative],['live-boundary.mjs',routeNext]];
+const extra={native,v2:[['v2-editor.mjs',editorTools]],upgrade:[['action-update.mjs',updateActions]]};
+const formParts=[['native-form.mjs',nativeForm]];
 
 const apps = fileURLToPath(new URL('../apps/', import.meta.url));
 export async function runtime({env = process.env, localApps = apps} = {}) {
@@ -27,10 +35,11 @@ export async function runtime({env = process.env, localApps = apps} = {}) {
     const versions = (await entries(root))
       .filter(x => x.isDirectory() && /^\d+(\.\d+){2}$/.test(x.name))
       .map(x => x.name).sort((a,b) => b.localeCompare(a, 'en', {numeric:true}));
-    // Prefer the version verified with this bridge, then the newest installed BAS.
-    const pinned = versions.indexOf('31.3.4');
-    if (pinned > 0) versions.unshift(...versions.splice(pinned,1));
-    for (const version of versions) {
+    // Checked Studio versions first, then other installs in descending order.
+    const verified = ['31.5.0','31.3.4'];
+    const preferred = verified.filter(version => versions.includes(version));
+    const candidates = [...preferred, ...versions.filter(version => !verified.includes(version))];
+    for (const version of candidates) {
       const dir = join(root, version);
       if ((await entries(dir)).some(x => x.isFile() && x.name.toLowerCase() === 'browserautomationstudio.exe'))
         return dir;
@@ -84,19 +93,29 @@ export async function connect({onEvent,onClose,dir,previousSession}={}) {
   };
   return {
     version:basename(dir), dir, port, identity, session, close:control.close,
+    async preflight(){
+      const version=basename(dir);
+      const scenario=await preflightEditor(control,identity,version,[main,...Object.values(extra).flat()]);
+      const url=viewSocket(targets,port,'toolbox');
+      const toolbox=await channel(url);
+      try{return {version,scenario,toolbox:await preflightEditor(toolbox,url,version,formParts),executed:false};}
+      finally{toolbox.close();}
+    },
     async request(op,input={},timeout=12000) {
       input=asWorking(input,session);
-      const expression = '(' + editorRequest.toString() + ')(' + JSON.stringify(op) + ',JSON.parse(' +
-        JSON.stringify(JSON.stringify(input)) + ')' + (op==='native' ?
-          ','+[nativeBatch,liveNative,routeNext].map(fn=>fn.toString()).join(',') : '') + ')';
-      return asSource(await evaluate(expression,timeout),session);
+      const parts=[main,...(extra[op]||[])];
+      const state=asSource(await runEditorProgram(control,identity,basename(dir),parts,op,input,timeout),session);
+      if (state?.actionUpdate && session && state.workingProject===session.working) {
+        state.actionUpdate.reused=!!session.reused;
+        state.actionUpdate.enabled=!!session.autoUpdateActions;
+        state.autoSaveEnabled=session.autoSave!==false;
+      }
+      return state;
     },
     async form(input) {
       const toolbox = await channel(viewSocket(targets,port,'toolbox'));
       try {
-        const expression = '('+nativeForm.toString()+')(JSON.parse('+JSON.stringify(JSON.stringify(input))+'))';
-        const r = await toolbox.call('Runtime.evaluate',{expression,returnByValue:true},undefined,12000);
-        return r.result.value;
+        return await runEditorProgram(toolbox,viewSocket(targets,port,'toolbox'),basename(dir),formParts,null,input);
       } finally { toolbox.close(); }
     },
     async observer(op, project, name) {

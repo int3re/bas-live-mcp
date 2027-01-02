@@ -134,7 +134,10 @@ async function readTarget(locator,req,end,browsers) {
     browsers.set(key,live);
   }
   clearTimeout(live.timer);
-  try {return await domValue(live.c,req,end);}
+  try {
+    const until=req.timeoutMs?Math.min(end,Date.now()+req.timeoutMs):end;
+    return await domValue(live.c,req,until);
+  }
   catch(e) {live.close();throw e;}
   finally {
     if (browsers.has(key)) live.timer=setTimeout(live.close,5500).unref();
@@ -200,8 +203,9 @@ export async function monitorDom(ctx) {
     if (!raw.endsWith('\n')) return;
     const req=JSON.parse(raw);
     const [_,worker,pid,start]=m;
-    const id=name.slice(4,-5),end=Number(start)+12500;
-    if (req.id!==id || req.worker!==worker || req.pid!==Number(pid) || end<Date.now() || end>Date.now()+13000) return;
+    if (req.timeoutMs!==undefined && (!Number.isInteger(req.timeoutMs) || req.timeoutMs<1 || req.timeoutMs>30000)) return;
+    const id=name.slice(4,-5),end=Number(start)+Math.max(12500,(req.timeoutMs||0)+4500);
+    if (req.id!==id || req.worker!==worker || req.pid!==Number(pid) || end<Date.now() || +start>Date.now()+500) return;
     const reply='reply-'+id+'.json';
     // Exactly one MCP process claims the request. Otherwise a slower client
     // can recreate a response after the BAS worker has consumed and removed it.
@@ -244,7 +248,7 @@ export async function monitorDom(ctx) {
         if (!entry.isFile() || pending.has(entry.name)) continue;
         const m=askPattern.exec(entry.name.replace(/^(?:reply|claim)-/,'ask-'));
         if (!m) continue;
-        if (+m[3]+17500<Date.now()) {await unlink(join(dir,entry.name)).catch(()=>{});continue;}
+        if (+m[3]+39500<Date.now()) {await unlink(join(dir,entry.name)).catch(()=>{});continue;}
         if (!entry.name.startsWith('ask-') || pending.size>=8) continue;
         state.last=Date.now();
         pending.add(entry.name);

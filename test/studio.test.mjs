@@ -4,7 +4,7 @@ import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {basename,dirname,join,resolve} from 'node:path';
 import {describeDialog} from '../bas-dialog.mjs';
-import {dispatchStudio,openProject} from '../open.mjs';
+import {dispatchStudio,openProject,readyRecordState} from '../open.mjs';
 import {describeSavedXml,savedResources} from '../saved-project.mjs';
 
 const id='c'.repeat(64),pid=125;
@@ -12,6 +12,37 @@ const idle=describeDialog({state:'toolbar',pid,controlId:id,action:'run',project
 const running=describeDialog({state:'toolbar',pid,controlId:'d'.repeat(64),action:'stop',projectName:'test.xml'});
 const form=describeDialog({state:'resource_input',pid,resourceId:'e'.repeat(64)});
 const report=describeDialog({state:'run_report',pid,controlId:'f'.repeat(64),successes:12,failures:3});
+
+test('Record distinguishes the live title, save receipt and unknown state on a different PID or file',()=>{
+  const active={project:'D:/demo/test.xml',revision:'rev',basPid:pid};
+  const gate=describeDialog({state:'clear',pid,recordName:'TEST.xml',recordModified:true});
+  const direct=readyRecordState(active,gate);
+  assert.equal(direct.autoSave.state,'no_receipt');
+  assert.equal(direct.autoSave.bas.state,'snapshot_only');
+  assert.equal(direct.recordModified,true);
+  assert.equal(readyRecordState(active,{...gate,recordModified:false}).recordModified,false);
+  assert.equal(readyRecordState(active,{...gate,basPid:pid+1}).recordModified,null);
+  assert.equal(readyRecordState(active,{...gate,recordName:'other.xml'}).recordModified,null);
+  const copy={...active,workingProject:'D:/tmp/copy.xml',autoSave:{verified:true,bas:{verified:true}}};
+  const managed=readyRecordState(copy,{...gate,recordName:'copy.xml',recordModified:false});
+  assert.equal(managed.recordModified,false);
+  assert.equal(managed.autoSave.bas.verified,true);
+});
+
+test('only an enabled Record command on this idle toolbar can dispatch once',async()=>{
+  const ready=describeDialog({state:'toolbar',pid,controlId:id,action:'run',projectName:'test.xml',
+    projectPath:'D:/demo/test.xml',canRecord:true});
+  assert.equal(ready.toolbarPathVerified,true);
+  assert.deepEqual(ready.availableActions,['run','record']);
+  const states=[ready,ready,form];
+  let count=0;
+  const r=await dispatchStudio('x',{action:'record',controlId:id},{
+    read:async()=>states.shift(),invoke:async()=>{count++;return 'invoked';},sleep:async()=>{}
+  });
+  assert.equal(count,1);
+  assert.equal(r.state,'resource_input');
+  await assert.rejects(dispatchStudio('x',{action:'record',controlId:running.controlId},{read:async()=>running}));
+});
 
 test('native Studio, Run, resources and completed reports only advertise their own commands',()=>{
   assert.equal(idle.state,'studio_ready');

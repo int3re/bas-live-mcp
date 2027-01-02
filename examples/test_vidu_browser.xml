@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<BrowserAutomationStudioProject>
+     <Script><![CDATA[section(1 /*1*/,1 /*1*/,1 /*1*/,0,function(){
+   section_start("\u007b\u0022n\u0022:\u0022Initialize\u0022\u007d", 0)!
+
+   section_end()!
+
+   _call(_on_start, null)!
+
+   section_start("", 400881225)!
+   /*Dat:eyJzIjoibG9nIiwidiI6MSwiZiI6W10sInV3IjoiMCIsInV0IjoiMCIsInV0byI6IjAiLCJ1bSI6IjAiLCJ1ZSI6IjAiLCJ1c3AiOiIwIiwiZCI6W3siaWQiOiJMb2dUZXh0IiwidHlwZSI6ImNvbnN0ciIsImRhdGEiOiLQndCw0YfQuNC90LDRjiDQv9GA0L7QstC10YDQutGDINCy0YHRgtGA0L7QtdC90L3QvtCz0L4g0LHRgNCw0YPQt9C10YDQsCBCQVMiLCJjbGFzcyI6InN0cmluZyIsImlzX2RlZiI6ZmFsc2V9XX0=*/
+   log("Начинаю проверку встроенного браузера BAS")
+   section_end()!
+
+   section_start("", 894181759)!
+   /*Dat:eyJzIjoibG9hZCIsInYiOjEsImYiOltdLCJ1dyI6IjEiLCJ1dCI6IjAiLCJ1dG8iOiIwIiwidW0iOiIwIiwidWUiOiIwIiwidXNwIjoiMCIsImQiOlt7ImlkIjoiTG9hZFVybCIsInR5cGUiOiJjb25zdHIiLCJkYXRhIjoiaHR0cHM6Ly93d3cudmlkdS5jb20vaG9tZS9yZWNvbW1lbmQiLCJjbGFzcyI6InN0cmluZyIsImlzX2RlZiI6ZmFsc2V9LHsiaWQiOiJSZWZlcnJlciIsInR5cGUiOiJjb25zdHIiLCJkYXRhIjoiIiwiY2xhc3MiOiJzdHJpbmciLCJpc19kZWYiOnRydWV9XX0=*/
+   _load("https://www.vidu.com/home/recommend", "", false)!
+   section_end()!
+
+   section_start("", 144339092)!
+   /*Dat:eyJzIjoibG9nIiwidiI6MSwiZiI6W10sInV3IjoiMCIsInV0IjoiMCIsInV0byI6IjAiLCJ1bSI6IjAiLCJ1ZSI6IjAiLCJ1c3AiOiIwIiwiZCI6W3siaWQiOiJMb2dUZXh0IiwidHlwZSI6ImNvbnN0ciIsImRhdGEiOiLQktGL0L/QvtC70L3QtdC90LAg0LrQvtC80LDQvdC00LAg0LfQsNCz0YDRg9C30LrQuCDRgdGC0YDQsNC90LjRhtGLIiwiY2xhc3MiOiJzdHJpbmciLCJpc19kZWYiOmZhbHNlfV19*/
+   log("Выполнена команда загрузки страницы")
+   section_end()!
+
+   section_start("", 28579173)!
+   /*Dat:eyJzIjoid2FpdGVsZW1lbnQiLCJ2IjoxLCJmIjpbXSwidXciOiIwIiwidXQiOiIwIiwidXRvIjoiMSIsInV0aSI6IjE1IiwidW0iOiIwIiwidWUiOiIwIiwidXNwIjoiMCIsImQiOlt7ImlkIjoiQ2hlY2siLCJ0eXBlIjoiY2hlY2siLCJkYXRhIjpmYWxzZSwiaXNfZGVmIjp0cnVlfV0sInAiOnsiaXNfaW1hZ2UiOmZhbHNlLCJjc3MiOiI+Q1NTPiBib2R5IiwidmVyc2lvbiI6IjEuMCIsImNzczEiOiIiLCJjc3MyIjoiIiwiY3NzMyI6IiIsImN1cnJlbnQiOiJjc3MiLCJtYXRjaCI6IiIsInhwYXRoIjoiIiwiYXQiOiIwLCAwIn19*/
+   /*Browser*/
+   _SELECTOR = "\u003eCSS\u003e body";waiter_timeout_next(15000)
+   wait_element(_SELECTOR)!
+   section_end()!
+
+   section_start("", 101875705)!
+   /*Dat:eyJzIjoidXJsIiwidiI6MSwiZiI6W10sInV3IjoiMCIsInV0IjoiMCIsInV0byI6IjAiLCJ1bSI6IjAiLCJ1ZSI6IjAiLCJ1c3AiOiIwIiwiZCI6W3siaWQiOiJTYXZlVXJsIiwidHlwZSI6InZhciIsImRhdGEiOiJURVNUX0NVUlJFTlRfVVJMIiwiaXNfZGVmIjpmYWxzZX1dfQ==*/
+   /*Browser*/
+   url()!
+   VAR_TEST_CURRENT_URL = _result()
+   section_end()!
+
+   section_start("", 429510061)!
+   /*Dat:eyJzIjoidGV4dCIsInYiOjEsImYiOltdLCJ1dyI6IjAiLCJ1dCI6IjAiLCJ1dG8iOiIxIiwidXRpIjoiMTAiLCJ1bSI6IjAiLCJ1ZSI6IjAiLCJ1c3AiOiIwIiwiZCI6W3siaWQiOiJTYXZlVGV4dCIsInR5cGUiOiJ2YXIiLCJkYXRhIjoiVEVTVF9USVRMRSIsImlzX2RlZiI6ZmFsc2V9XSwicCI6eyJpc19pbWFnZSI6ZmFsc2UsImNzcyI6Ij5DU1M+IHRpdGxlIiwidmVyc2lvbiI6IjEuMCIsImNzczEiOiIiLCJjc3MyIjoiIiwiY3NzMyI6IiIsImN1cnJlbnQiOiJjc3MiLCJtYXRjaCI6IiIsInhwYXRoIjoiIiwiYXQiOiIwLCAwIiwid2UiOmZhbHNlLCJmYSI6dHJ1ZX19*/
+   /*Browser*/
+   _SELECTOR = "\u003eCSS\u003e title";waiter_timeout_next(1000)
+   wait_element(_SELECTOR)!
+   get_element_selector(_SELECTOR, false).nowait().text()!
+   VAR_TEST_TITLE = _result()
+   section_end()!
+
+   section_start("", 144147404)!
+   /*Dat:eyJzIjoiZXhpc3QiLCJ2IjoxLCJmIjpbXSwidXciOiIwIiwidXQiOiIwIiwidXRvIjoiMCIsInVtIjoiMCIsInVlIjoiMCIsInVzcCI6IjAiLCJkIjpbeyJpZCI6IlNhdmUiLCJ0eXBlIjoidmFyIiwiZGF0YSI6IlRFU1RfRE9NX0ZJUlNUIiwiaXNfZGVmIjpmYWxzZX0seyJpZCI6IkNoZWNrIiwidHlwZSI6ImNoZWNrIiwiZGF0YSI6ZmFsc2UsImlzX2RlZiI6dHJ1ZX1dLCJwIjp7ImlzX2ltYWdlIjpmYWxzZSwiY3NzIjoiPkNTUz4gYm9keSIsInZlcnNpb24iOiIxLjAiLCJjc3MxIjoiIiwiY3NzMiI6IiIsImNzczMiOiIiLCJjdXJyZW50IjoiY3NzIiwibWF0Y2giOiIiLCJ4cGF0aCI6IiIsImF0IjoiMCwgMCIsIndlIjpmYWxzZSwiZmEiOmZhbHNlfX0=*/
+   /*Browser*/
+   ;_SELECTOR="\u003eCSS\u003e body";
+   get_element_selector(_SELECTOR, false).nowait().exist()!
+   VAR_TEST_DOM_FIRST = _result() == 1
+   section_end()!
+
+   section_start("", 131533243)!
+   /*Dat:eyJzIjoibG9nIiwidiI6MSwiZiI6W10sInV3IjoiMCIsInV0IjoiMCIsInV0byI6IjAiLCJ1bSI6IjAiLCJ1ZSI6IjAiLCJ1c3AiOiIwIiwiZCI6W3siaWQiOiJMb2dUZXh0IiwidHlwZSI6ImNvbnN0ciIsImRhdGEiOiLQodGC0YDQsNC90LjRhtCwINC30LDQs9GA0YPQttC10L3QsCwgRE9NINC00L7RgdGC0YPQv9C10L0iLCJjbGFzcyI6InN0cmluZyIsImlzX2RlZiI6ZmFsc2V9XX0=*/
+   log("Страница загружена, DOM доступен")
+   section_end()!
+
+   section_start("", 362302293)!
+   /*Dat:eyJzIjoic2xlZXAiLCJ2IjoxLCJmIjpbXSwidXciOiIwIiwidXQiOiIwIiwidXRvIjoiMCIsInVtIjoiMCIsInVlIjoiMCIsInVzcCI6IjAiLCJkIjpbeyJpZCI6InNsZWVwZnJvbSIsInR5cGUiOiJjb25zdHIiLCJkYXRhIjoiNjAwMDAiLCJjbGFzcyI6ImludCIsImlzX2RlZiI6ZmFsc2V9LHsiaWQiOiJzbGVlcHRvIiwidHlwZSI6ImNvbnN0ciIsImRhdGEiOiI2MDAwMCIsImNsYXNzIjoiaW50IiwiaXNfZGVmIjpmYWxzZX0seyJpZCI6InNsZWVwZnJvbXRvIiwidHlwZSI6ImNvbnN0ciIsImRhdGEiOiI2MDAwMCIsImNsYXNzIjoiaW50IiwiaXNfZGVmIjpmYWxzZX0seyJpZCI6InNsZWVwcmFuZG9tIiwidHlwZSI6ImNoZWNrIiwiZGF0YSI6ZmFsc2UsImlzX2RlZiI6dHJ1ZX1dfQ==*/
+   sleep(60000)!
+   section_end()!
+
+   section_start("", 505360618)!
+   /*Dat:eyJzIjoiZXhpc3QiLCJ2IjoxLCJmIjpbXSwidXciOiIwIiwidXQiOiIwIiwidXRvIjoiMCIsInVtIjoiMCIsInVlIjoiMCIsInVzcCI6IjAiLCJkIjpbeyJpZCI6IlNhdmUiLCJ0eXBlIjoidmFyIiwiZGF0YSI6IlRFU1RfRE9NX1NFQ09ORCIsImlzX2RlZiI6ZmFsc2V9LHsiaWQiOiJDaGVjayIsInR5cGUiOiJjaGVjayIsImRhdGEiOmZhbHNlLCJpc19kZWYiOnRydWV9XSwicCI6eyJpc19pbWFnZSI6ZmFsc2UsImNzcyI6Ij5DU1M+IGJvZHkiLCJ2ZXJzaW9uIjoiMS4wIiwiY3NzMSI6IiIsImNzczIiOiIiLCJjc3MzIjoiIiwiY3VycmVudCI6ImNzcyIsIm1hdGNoIjoiIiwieHBhdGgiOiIiLCJhdCI6IjAsIDAiLCJ3ZSI6ZmFsc2UsImZhIjpmYWxzZX19*/
+   /*Browser*/
+   ;_SELECTOR="\u003eCSS\u003e body";
+   get_element_selector(_SELECTOR, false).nowait().exist()!
+   VAR_TEST_DOM_SECOND = _result() == 1
+   section_end()!
+
+   section_start("", 799453887)!
+   /*Dat:eyJzIjoibG9nIiwidiI6MSwiZiI6W10sInV3IjoiMCIsInV0IjoiMCIsInV0byI6IjAiLCJ1bSI6IjAiLCJ1ZSI6IjAiLCJ1c3AiOiIwIiwiZCI6W3siaWQiOiJMb2dUZXh0IiwidHlwZSI6ImNvbnN0ciIsImRhdGEiOiLQn9GA0L7QstC10YDQutCwINGB0YLQsNCx0LjQu9GM0L3QvtGB0YLQuCDQsdGA0LDRg9C30LXRgNCwINC30LDQstC10YDRiNC10L3QsCIsImNsYXNzIjoic3RyaW5nIiwiaXNfZGVmIjpmYWxzZX1dfQ==*/
+   log("Проверка стабильности браузера завершена")
+   section_end()!
+
+})!]]></Script>
+     <ModuleInfo><![CDATA[{
+}
+]]></ModuleInfo>
+     <Modules/>
+     <EmbeddedData><![CDATA[[]]]></EmbeddedData>
+     <Schema></Schema>
+     <ConnectionIsRemote>false</ConnectionIsRemote>
+     <ConnectionServer></ConnectionServer>
+     <ConnectionPort></ConnectionPort>
+     <ConnectionLogin></ConnectionLogin>
+     <ConnectionPassword></ConnectionPassword>
+     <HideDatabase>false</HideDatabase>
+     <DatabaseAdvanced>true</DatabaseAdvanced>
+     <DatabaseAdvancedDisabled>false</DatabaseAdvancedDisabled>
+     <ScriptName></ScriptName>
+     <ProtectionStrength>4</ProtectionStrength>
+     <UnusedModules>2FA;AI;AICaptcha;BrowserControlTools;ClickCaptcha;InMail;JSON;Path;PhoneVerification;QRCode;String;ThreadSync;URL</UnusedModules>
+     <IsCustomIcon>false</IsCustomIcon>
+     <HideBrowsers>false</HideBrowsers>
+     <URLWithServerConfig></URLWithServerConfig>
+     <ShowAdvanced>false</ShowAdvanced>
+     <IntegrateScheduler>false</IntegrateScheduler>
+     <SingleInstance>false</SingleInstance>
+     <CopySilent>false</CopySilent>
+     <IsEnginesInAppData>false</IsEnginesInAppData>
+     <CompileType>NoProtection</CompileType>
+     <ScriptVersion></ScriptVersion>
+     <AvailableLanguages>en</AvailableLanguages>
+     <EngineVersion>31.3.4</EngineVersion>
+     <ModulesMetaJson>{
+    &quot;Archive&quot;: false,
+    &quot;FTP&quot;: false,
+    &quot;Excel&quot;: false,
+    &quot;SQL&quot;: false,
+    &quot;ReCaptcha&quot;: false,
+    &quot;FunCaptcha&quot;: false,
+    &quot;HCaptcha&quot;: false,
+    &quot;GeeTest&quot;: false,
+    &quot;SmsReceive&quot;: false,
+    &quot;Checksum&quot;: false,
+    &quot;MailDeprecated&quot;: false
+}
+</ModulesMetaJson>
+     <OutputTitle1 en=""/>
+     <OutputTitle2 en=""/>
+     <OutputTitle3 en=""/>
+     <OutputTitle4 en=""/>
+     <OutputTitle5 en=""/>
+     <OutputTitle6 en=""/>
+     <OutputTitle7 en=""/>
+     <OutputTitle8 en=""/>
+     <OutputTitle9 en=""/>
+     <OutputVisible1>1</OutputVisible1>
+     <OutputVisible2>1</OutputVisible2>
+     <OutputVisible3>1</OutputVisible3>
+     <OutputVisible4>0</OutputVisible4>
+     <OutputVisible5>0</OutputVisible5>
+     <OutputVisible6>0</OutputVisible6>
+     <OutputVisible7>0</OutputVisible7>
+     <OutputVisible8>0</OutputVisible8>
+     <OutputVisible9>0</OutputVisible9>
+     <ModelList/>
+</BrowserAutomationStudioProject>
+
+<!-- BAS interface backup v1: none -->
+<!-- BAS tests backup v1: none -->
+<!-- BAS test database backup v1: none -->

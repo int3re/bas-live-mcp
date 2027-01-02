@@ -4,7 +4,7 @@ const MASK = '[redacted]';
 const MAX_BODY = 512 * 1024;
 const allowedHeaders = new Set(['content-type', 'content-length', 'content-encoding', 'retry-after']);
 const privateNames = /password|passwd|passphrase|secret|token|authorization|cookie|session|apikey|accesskey|privatekey|signature|csrf|xsrf|credential|authcode|verificationcode|securitycode|onetimecode|refreshkey|cardnumber|creditcard|clientkey|authkey|userkey|email|telephone|phone|пароль|токен|секрет|^(?:auth|pass|pwd|key|sid|jwt|otp|pin|cvv|cvc|bearer|login|username|pan|ssn|codeverifier|codechallenge)$/i;
-function sensitive(name) {
+export function sensitive(name) {
   if (name.includes('%')) {
     try { name = decodeURIComponent(name); } catch { return true; }
     if (name.includes('%')) return true;
@@ -41,7 +41,7 @@ function headersOf(input) {
   return headers;
 }
 
-function safeAddress(input) {
+export function safeAddress(input) {
   try {
     const url = new URL(string(input));
     if (!/^https?:$/.test(url.protocol)) return '';

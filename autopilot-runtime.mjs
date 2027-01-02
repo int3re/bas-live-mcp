@@ -1,4 +1,5 @@
-import {spawn} from 'node:child_process';
+import {launchBackground} from './background-desktop.mjs';
+import {fastWorkspace} from './session-storage.mjs';
 import {randomUUID} from 'node:crypto';
 import {join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -79,19 +80,25 @@ export async function runRuntime(text,options) {
   if (!options.confirmRuntime) throw Error('Необходимо подтвердить запуск.');
   const root=process.env.BAS_AUTOPILOT_RUNTIME || fileURLToPath(new URL('./.runtime/autopilot-engine/',import.meta.url));
   const missing=()=>{throw Error('Нужен отдельный FastExecuteScript в .runtime/autopilot-engine или BAS_AUTOPILOT_RUNTIME.');};
-  const dir=await realpath(root).catch(missing), exe=join(dir,'FastExecuteScript.exe'), entry=join(dir,'project.xml');
+  const source=await realpath(root).catch(missing),exe=join(source,'FastExecuteScript.exe');
   if (resolve(exe)!==await realpath(exe).catch(missing) || !(await lstat(exe)).isFile()) missing();
+  const sandbox=await fastWorkspace(source);
+  try {return await runIsolated(text,options,sandbox);}
+  finally {await sandbox.close();}
+}
+
+async function runIsolated(text,options,sandbox) {
+  const {dir,entry}=sandbox;
   const marker=join(dir,'bas-check-'+randomUUID()+'.json');
   const {xml,substitutions,assertions}=runtimeXml(text,options,marker);
   await writeFile(entry,xml,{flag:'wx',mode:0o600}).catch(()=>{throw Error('Каталог занят или в нём уже есть project.xml. Файл не перезаписан.');});
   let timer,expired=false;
   try {
-    const child=spawn(exe,['--silent'],{cwd:dir,shell:false,windowsHide:true,stdio:'ignore'});
-    const code=await new Promise((ok,fail)=>{
-      child.once('error',fail);
-      child.once('exit',ok);
-      timer=setTimeout(()=>{expired=true;child.kill();},options.timeoutMs||45000);
-    });
+    await sandbox.track();
+    const child=await launchBackground('runtime',{cwd:dir});
+    timer=setTimeout(()=>{expired=true;child.kill();},options.timeoutMs||45000);
+    await sandbox.bind(child.pid);
+    const {code}=await child.done;
     let receipt;
     try {
       const stat=await lstat(marker);
@@ -106,7 +113,7 @@ export async function runRuntime(text,options) {
     clearTimeout(timer);
     await unlink(marker).catch(()=>{});
     if (options.trace) await unlink(marker+'.steps').catch(()=>{});
-    if (digest(await readFile(entry))===digest(xml)) await unlink(entry);
-    else throw Error('Файл в каталоге проверки изменился. Проверьте его вручную.');
+    if (digest(await readFile(entry))!==digest(xml))
+      throw Error('Файл в каталоге проверки изменился. Проверьте его вручную.');
   }
 }

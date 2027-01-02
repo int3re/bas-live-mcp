@@ -1,6 +1,6 @@
 // Serialized into the toolbox of the same BAS window. Render an installed form
 // in inert template content. Never navigate, mount an editor or click Save.
-export function nativeForm({action, image, functionName, list, databaseFilters}) {
+export function nativeForm({action, image, functionName, functionProperties, list, databaseFilters}) {
   const has = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
   if (list) return Object.keys(_A).filter(k=>has(_MainView.templates,k) && typeof _MainView.templates[k]==='function');
   if (!has(_A,action) || !has(_MainView.templates,action) || typeof _MainView.templates[action] !== 'function')
@@ -41,15 +41,19 @@ export function nativeForm({action, image, functionName, list, databaseFilters})
   if (el('FunctionName') && (el('FunctionParameters') || el('FunctionParametersNoReturn'))) {
     const list = _FunctionCollection.toJSON();
     functions = list.map(fn=>fn.name);
-    const fn = list.find(fn=>fn.name===functionName);
+    const fn = functionProperties ? {name:functionName,properties:functionProperties}:list.find(fn=>fn.name===functionName);
+    if(functionProperties && functions.indexOf(functionName)<0)functions.push(functionName);
     if (functionName && !fn) throw Error('В текущем проекте BAS нет такой функции.');
     if (fn && fn.properties) {
-      for (const p of fn.properties.p || []) {
+      for (const item of fn.properties.p || []) {
+        const p=typeof item==='string'?{name:item}:item;
+        if(!p || typeof p.name!=='string' || !p.name)throw Error('Проверьте параметры функции через bas_function_schema_get.');
         const numeric = /^Number/.test(p.type);
         const expr = p.type==='Expression' || p.type==='Boolean';
         const cls = expr ? 'expression' : numeric ? 'int' : 'string';
+        const defined=p.defaults!==undefined && p.defaults!==null && p.defaults!=='';
         fields.push({id:'ParamId_'+tohex(p.name),type:'constr',label:clean(p.name),class:cls,
-          classes:expr ? [cls] : [cls,'expression'],data:String(p.defaults || (numeric?'0':p.type==='Boolean'?'true':''))});
+          classes:expr ? [cls] : [cls,'expression'],data:String(defined?p.defaults:(numeric?'0':p.type==='Boolean'?'true':''))});
       }
       if (fn.properties.hr && el('FunctionParameters'))
         fields.push({id:'Save',type:'var',data:fn.properties.rv || ''});

@@ -3,6 +3,15 @@ import { resolve } from 'node:path';
 import { withClient } from './client.mjs';
 
 const required = [
+  'bas_editor_preflight','bas_task_meta_get','bas_task_meta_set','bas_function_schema_get','bas_function_schema_set',
+  'bas_browser_click','bas_browser_vision','bas_selector_rank','bas_diagnose','bas_call_stack',
+  'bas_editor_batch','bas_checkpoint_create','bas_rollback','bas_resource_validate','bas_network_correlate',
+  'bas_threads_dashboard','bas_thread_control','bas_compile','bas_test_suite','bas_project_memory',
+  'bas_context','bas_mcp_update','bas_events_subscribe','bas_dashboard',
+  'bas_browser_screenshot','bas_browser_html','bas_browser_body','bas_browser_text','bas_browser_dom',
+  'bas_browser_element','bas_browser_snapshot','bas_browser_console','bas_browser_response','bas_browser_frames',
+  'bas_update_actions', 'bas_autosave',
+  'bas_editor_preflight','bas_task_meta_get','bas_task_meta_set','bas_function_schema_get','bas_function_schema_set',
   'bas_open', 'bas_studio', 'bas_resources', 'bas_status', 'bas_dialog_action', 'bas_autopilot', 'bas_timeline', 'bas_runtime_check', 'bas_catalog', 'bas_native_schema', 'bas_native_action',
   'bas_worker_prepare', 'bas_worker_schema', 'bas_worker_status',
   'bas_worker_read', 'bas_worker_action', 'bas_worker_batch', 'bas_worker_export'

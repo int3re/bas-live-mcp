@@ -1,5 +1,4 @@
-// Compiled with bas-dialog.ps1. Only the two controls in the BAS toolbar,
-// the resource button group and the terminal report are actionable.
+// Compiled with bas-dialog.ps1. Record Save is a separate, path-bound control.
 public static partial class BasDialogWindows {
     static IAccessible Root(IntPtr window, int role) {
         IAccessible root;
@@ -13,35 +12,102 @@ public static partial class BasDialogWindows {
         return item!=null && ((int)item.get_accState(0)&0x8001)==0;
     }
 
-    static string ProjectName(IntPtr window) {
+    static string ProjectName(IntPtr window, bool allowModified=false) {
         var title=new StringBuilder(512);
         GetWindowText(window,title,title.Capacity);
         const string suffix=" - Browser Automation Studio";
         var text=title.ToString();
         if(!text.EndsWith(suffix,StringComparison.OrdinalIgnoreCase)) return null;
         var name=text.Substring(0,text.Length-suffix.Length);
+        if(allowModified && name.EndsWith("*",StringComparison.Ordinal)) name=name.Substring(0,name.Length-1);
         if(!name.EndsWith(".xml",StringComparison.OrdinalIgnoreCase) || name.Length>255 ||
            name.IndexOfAny(System.IO.Path.GetInvalidFileNameChars())>=0) return null;
         return name;
     }
 
     // Behind a resource prompt the Studio parent is disabled.
-    public static IntPtr ProjectWindow(uint pid) {
+    public static IntPtr ProjectWindow(uint pid, bool allowModified=false) {
         var found=new List<IntPtr>();
         EnumWindows(delegate(IntPtr window, IntPtr unused) {
-            if(OwnedBy(window,pid) && ProjectName(window)!=null) found.Add(window);
+            if(OwnedBy(window,pid) && ProjectName(window,allowModified)!=null) found.Add(window);
             return found.Count<2;
         },IntPtr.Zero);
         return found.Count==1 ? found[0] : IntPtr.Zero;
     }
     public static string ProjectFile(uint pid) {
-        var hwnd=ProjectWindow(pid);
+        var hwnd=ProjectWindow(pid,false);
         return hwnd==IntPtr.Zero ? null : ProjectName(hwnd);
+    }
+    // Read-only title probe. This must never authorize the Save button.
+    public static string RecordTitle(IntPtr hwnd) { return ProjectName(hwnd,true); }
+    public static bool TitleModified(IntPtr hwnd) { return ProjectName(hwnd,true)!=null && ProjectName(hwnd)==null; }
+
+    public sealed class RecordFile {
+        public bool Modified;
+        internal IAccessible Save;
+    }
+
+    // Both Studio and Record expose a toolbar. Require the active Record controls
+    // and the full working XML in the project label's accessibility description.
+    // Never use a shortcut, a menu entry or Save As.
+    public static RecordFile ReadRecordFile(IntPtr window, uint pid, string working) {
+        if(window==IntPtr.Zero || !OwnedBy(window,pid) || !IsWindowEnabled(window) ||
+           String.IsNullOrEmpty(working) || !System.IO.Path.IsPathRooted(working)) return null;
+        string file=ProjectName(window,true);
+        if(file==null || !String.Equals(file,System.IO.Path.GetFileName(working),StringComparison.OrdinalIgnoreCase)) return null;
+        var root=Root(window,9);
+        if(root==null) return null;
+        RecordFile result=null;
+        foreach(var bar in Children(root)) {
+            if((int)bar.get_accRole(0)!=22 || !Available(bar)) continue;
+            foreach(var group in Children(bar)) {
+                if((int)group.get_accRole(0)!=10 || !Available(group)) continue;
+                bool current=false,close=false,record=false;
+                IAccessible save=null;
+                foreach(var item in Children(group)) {
+                    int role=(int)item.get_accRole(0);
+                    if(role!=41 && role!=43) continue;
+                    string label=item.get_accName(0)??"";
+                    if(role==41) {
+                        if(label=="Текущий проект: "+file || label=="Current project: "+file) {
+                            string path=item.get_accDescription(0);
+                            if(current || String.IsNullOrEmpty(path) || !String.Equals(path.Replace('/','\\'),
+                               working.Replace('/','\\'),StringComparison.OrdinalIgnoreCase)) return null;
+                            current=true;
+                        }
+                        continue;
+                    }
+                    if(item.accChildCount!=0) continue;
+                    if(label=="Закрыть редактор" || label=="Close editor") close=Available(item);
+                    if(label=="Откройте режим записи для редактирования или отладки проекта." ||
+                       label=="Open Record mode to edit or debug your project.") record=!Available(item);
+                    if(label=="Сохранить" || label=="Save") {
+                        if(save!=null || !Available(item) || item.get_accDescription(0)!=label+" (Ctrl+S)") return null;
+                        save=item;
+                    }
+                }
+                if(!current || !close || !record || save==null) continue;
+                if(result!=null) return null;
+                result=new RecordFile{Modified=ProjectName(window)==null,Save=save};
+            }
+        }
+        return result;
+    }
+
+    public static bool InvokeRecordSave(IntPtr window,uint pid,string working) {
+        var info=ReadRecordFile(window,pid,working);
+        if(info==null || !info.Modified || !Available(info.Save) || !OwnedBy(window,pid) ||
+            !IsWindowEnabled(window) || ProjectName(window,true)==null || ProjectName(window)!=null) return false;
+        info.Save.accDoDefaultAction(0);
+        return true;
     }
 
     public sealed class Toolbar {
         public string Name;
         public string Action;
+        public string ProjectPath;
+        public bool CanRecord;
+        internal IAccessible Record;
         internal IAccessible Button;
     }
 
@@ -56,19 +122,27 @@ public static partial class BasDialogWindows {
             if((int)bar.get_accRole(0)!=22) continue;
             foreach(var group in Children(bar)) {
                 if((int)group.get_accRole(0)!=10) continue;
-                IAccessible run=null,stop=null;
-                bool current=false,record=false,stoppable=false;
+                IAccessible run=null,stop=null,record=null;
+                bool current=false,stoppable=false;
+                string path=null;
                 foreach(var item in Children(group)) {
                     int role=(int)item.get_accRole(0);
                     if(role!=41 && role!=43) continue;
                     string label=item.get_accName(0)??"";
                     if(role==41) {
-                        if(label=="Текущий проект: "+file || label=="Current project: "+file) current=true;
+                        if(label=="Текущий проект: "+file || label=="Current project: "+file) {
+                            if(current)return null;
+                            current=true;
+                            path=item.get_accDescription(0);
+                        }
                         continue;
                     }
                     if(item.accChildCount!=0) continue;
                     if(label=="Open Record mode to edit or debug your project." ||
-                       label=="Откройте режим записи для редактирования или отладки проекта.") record=true;
+                       label=="Откройте режим записи для редактирования или отладки проекта.") {
+                        if(record!=null)return null;
+                        record=item;
+                    }
                     if(label=="Run the current project in multithreaded mode." ||
                        label=="Запустите текущий проект в многопоточном режиме.") {
                         if(run!=null) return null;
@@ -82,20 +156,23 @@ public static partial class BasDialogWindows {
                         stoppable=now;
                     }
                 }
-                if(!current || !record || run==null || stop==null || Available(run)==Available(stop) ||
+                if(!current || record==null || run==null || stop==null || Available(run)==Available(stop) ||
                    Available(stop)!=stoppable) continue;
                 if(match!=null) return null;
-                match=new Toolbar{Name=file,Action=stoppable?"stop":"run",Button=stoppable?stop:run};
+                match=new Toolbar{Name=file,Action=stoppable?"stop":"run",Button=stoppable?stop:run,
+                    ProjectPath=path,Record=record,CanRecord=!stoppable && Available(record) && Available(group) && Available(bar)};
             }
         }
         return match;
     }
 
-    public static bool InvokeToolbar(IntPtr hwnd,uint pid,string file,string action) {
+    public static bool InvokeToolbar(IntPtr hwnd,uint pid,string file,string action,string expectedPath) {
         var bar=ReadToolbar(hwnd,pid);
-        if(bar==null || bar.Name!=file || bar.Action!=action || !Available(bar.Button) ||
+        if(bar==null || bar.Name!=file || (bar.ProjectPath??"")!=(expectedPath??"") ||
             !OwnedBy(hwnd,pid) || !IsWindowEnabled(hwnd) || ProjectName(hwnd)!=file) return false;
-        bar.Button.accDoDefaultAction(0);
+        var target=action=="record" && bar.CanRecord ? bar.Record : (action==bar.Action ? bar.Button : null);
+        if(!Available(target)) return false;
+        target.accDoDefaultAction(0);
         return true;
     }
 

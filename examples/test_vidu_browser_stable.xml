@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<BrowserAutomationStudioProject>
+     <Script><![CDATA[section(1 /*1*/,1 /*1*/,1 /*1*/,0,function(){
+   section_start("\u007b\u0022n\u0022:\u0022Initialize\u0022\u007d", 0)!
+
+   section_end()!
+
+   _call(_on_start, null)!
+
+   section_start("", 400881225)!
+   /*Dat:eyJzIjoibG9nIiwidiI6MSwiZiI6W10sInV3IjoiMCIsInV0IjoiMCIsInV0byI6IjAiLCJ1bSI6IjAiLCJ1ZSI6IjAiLCJ1c3AiOiIwIiwiZCI6W3siaWQiOiJMb2dUZXh0IiwidHlwZSI6ImNvbnN0ciIsImRhdGEiOiLQndCw0YfQuNC90LDRjiDQv9GA0L7QstC10YDQutGDINCy0YHRgtGA0L7QtdC90L3QvtCz0L4g0LHRgNCw0YPQt9C10YDQsCBCQVMiLCJjbGFzcyI6InN0cmluZyIsImlzX2RlZiI6ZmFsc2V9XX0=*/
+   log("Начинаю проверку встроенного браузера BAS")
+   section_end()!
+
+   section_start("", 279005113)!
+   /*Dat:eyJzIjoicmVxdWVzdG1hc2tkZW55IiwidiI6MSwiZiI6W10sInV3IjoiMCIsInV0IjoiMCIsInV0byI6IjAiLCJ1bSI6IjAiLCJ1ZSI6IjAiLCJ1c3AiOiIwIiwiZCI6W3siaWQiOiJ1cmxGaWx0ZXJzIiwidHlwZSI6ImZpbHRlciIsImRhdGEiOlt7InR5cGUiOiJTdGFydHMiLCJ2YWx1ZSI6eyJjbGFzcyI6InN0cmluZyIsImRhdGEiOiJodHRwczovL3d3dy5nb29nbGV0YWdtYW5hZ2VyLmNvbS9ndG0uanMifX0seyJ0eXBlIjoiU3RhcnRzIiwidmFsdWUiOnsiY2xhc3MiOiJzdHJpbmciLCJkYXRhIjoiaHR0cHM6Ly93d3cuZ29vZ2xldGFnbWFuYWdlci5jb20vZ3RhZy9qcyJ9fSx7InR5cGUiOiJTdGFydHMiLCJ2YWx1ZSI6eyJjbGFzcyI6InN0cmluZyIsImRhdGEiOiJodHRwczovL2cuYWxpY2RuLmNvbS9RVFNESy9xdC1zZGstamF2YXNjcmlwdC8ifX1dLCJpc19kZWYiOmZhbHNlfSx7ImlkIjoiZmlsdGVyLWxvZ2ljLXNlbGVjdC11cmxGaWx0ZXJzIiwidHlwZSI6InNlbGVjdCIsImRhdGEiOiJvciIsImlzX2RlZiI6ZmFsc2V9LHsiaWQiOiJuZXR3b3JrRmlsdGVycyIsInR5cGUiOiJmaWx0ZXIiLCJkYXRhIjpbXSwiaXNfZGVmIjp0cnVlfSx7ImlkIjoiZmlsdGVyLWxvZ2ljLXNlbGVjdC1uZXR3b3JrRmlsdGVycyIsInR5cGUiOiJzZWxlY3QiLCJkYXRhIjoiYW5kIiwiaXNfZGVmIjp0cnVlfSx7ImlkIjoibWV0aG9kcyIsInR5cGUiOiJjb25zdHIiLCJkYXRhIjoiQUxMIiwiY2xhc3MiOiJzdHJpbmciLCJpc19kZWYiOnRydWV9LHsiaWQiOiJTYXZlIiwidHlwZSI6InZhciIsImRhdGEiOiJWSURVX0FOQUxZVElDU19JRCIsImlzX2RlZiI6ZmFsc2V9LHsiaWQiOiJWYWx1ZSIsInR5cGUiOiJjb25zdHIiLCJkYXRhIjoiIiwiY2xhc3MiOiJzdHJpbmciLCJpc19kZWYiOnRydWV9XX0=*/
+   request_deny({or:true,data:[{type:"Starts",value:("https://www.googletagmanager.com/gtm.js")},{type:"Starts",value:("https://www.googletagmanager.com/gtag/js")},{type:"Starts",value:("https://g.alicdn.com/QTSDK/qt-sdk-javascript/")}],methods:("ALL")})!
+   VAR_VIDU_ANALYTICS_ID = _result();
+   section_end()!
+
+   section_start("", 894181759)!
+   /*Dat:eyJzIjoibG9hZCIsInYiOjEsImYiOltdLCJ1dyI6IjEiLCJ1dCI6IjAiLCJ1dG8iOiIwIiwidW0iOiIwIiwidWUiOiIwIiwidXNwIjoiMCIsImQiOlt7ImlkIjoiTG9hZFVybCIsInR5cGUiOiJjb25zdHIiLCJkYXRhIjoiaHR0cHM6Ly93d3cudmlkdS5jb20vaG9tZS9yZWNvbW1lbmQiLCJjbGFzcyI6InN0cmluZyIsImlzX2RlZiI6ZmFsc2V9LHsiaWQiOiJSZWZlcnJlciIsInR5cGUiOiJjb25zdHIiLCJkYXRhIjoiIiwiY2xhc3MiOiJzdHJpbmciLCJpc19kZWYiOnRydWV9XX0=*/
+   _load("https://www.vidu.com/home/recommend", "", false)!
+   section_end()!
+
+   section_start("", 144339092)!
+   /*Dat:eyJzIjoibG9nIiwidiI6MSwiZiI6W10sInV3IjoiMCIsInV0IjoiMCIsInV0byI6IjAiLCJ1bSI6IjAiLCJ1ZSI6IjAiLCJ1c3AiOiIwIiwiZCI6W3siaWQiOiJMb2dUZXh0IiwidHlwZSI6ImNvbnN0ciIsImRhdGEiOiLQktGL0L/QvtC70L3QtdC90LAg0LrQvtC80LDQvdC00LAg0LfQsNCz0YDRg9C30LrQuCDRgdGC0YDQsNC90LjRhtGLIiwiY2xhc3MiOiJzdHJpbmciLCJpc19kZWYiOmZhbHNlfV19*/
+   log("Выполнена команда загрузки страницы")
+   section_end()!
+
+   section_start("", 101875705)!
+   /*Dat:eyJzIjoidXJsIiwidiI6MSwiZiI6W10sInV3IjoiMCIsInV0IjoiMCIsInV0byI6IjAiLCJ1bSI6IjAiLCJ1ZSI6IjAiLCJ1c3AiOiIwIiwiZCI6W3siaWQiOiJTYXZlVXJsIiwidHlwZSI6InZhciIsImRhdGEiOiJURVNUX0NVUlJFTlRfVVJMIiwiaXNfZGVmIjpmYWxzZX1dfQ==*/
+   /*Browser*/
+   url()!
+   VAR_TEST_CURRENT_URL = _result()
+   section_end()!
+
+   section_start("", 362302293)!
+   /*Dat:eyJzIjoic2xlZXAiLCJ2IjoxLCJmIjpbXSwidXciOiIwIiwidXQiOiIwIiwidXRvIjoiMCIsInVtIjoiMCIsInVlIjoiMCIsInVzcCI6IjAiLCJkIjpbeyJpZCI6InNsZWVwZnJvbSIsInR5cGUiOiJjb25zdHIiLCJkYXRhIjoiNjAwMDAiLCJjbGFzcyI6ImludCIsImlzX2RlZiI6ZmFsc2V9LHsiaWQiOiJzbGVlcHRvIiwidHlwZSI6ImNvbnN0ciIsImRhdGEiOiI2MDAwMCIsImNsYXNzIjoiaW50IiwiaXNfZGVmIjpmYWxzZX0seyJpZCI6InNsZWVwZnJvbXRvIiwidHlwZSI6ImNvbnN0ciIsImRhdGEiOiI2MDAwMCIsImNsYXNzIjoiaW50IiwiaXNfZGVmIjpmYWxzZX0seyJpZCI6InNsZWVwcmFuZG9tIiwidHlwZSI6ImNoZWNrIiwiZGF0YSI6ZmFsc2UsImlzX2RlZiI6dHJ1ZX1dfQ==*/
+   sleep(60000)!
+   section_end()!
+
+   section_start("", 324586124)!
+   /*Dat:eyJzIjoidXJsIiwidiI6MSwiZiI6W10sInV3IjoiMCIsInV0IjoiMCIsInV0byI6IjAiLCJ1bSI6IjAiLCJ1ZSI6IjAiLCJ1c3AiOiIwIiwiZCI6W3siaWQiOiJTYXZlVXJsIiwidHlwZSI6InZhciIsImRhdGEiOiJURVNUX1VSTF9BRlRFUl9XQUlUIiwiaXNfZGVmIjpmYWxzZX1dfQ==*/
+   /*Browser*/
+   url()!
+   VAR_TEST_URL_AFTER_WAIT = _result()
+   section_end()!
+
+   section_start("", 799453887)!
+   /*Dat:eyJzIjoibG9nIiwidiI6MSwiZiI6W10sInV3IjoiMCIsInV0IjoiMCIsInV0byI6IjAiLCJ1bSI6IjAiLCJ1ZSI6IjAiLCJ1c3AiOiIwIiwiZCI6W3siaWQiOiJMb2dUZXh0IiwidHlwZSI6ImNvbnN0ciIsImRhdGEiOiLQp9C10YDQtdC3INC80LjQvdGD0YLRgyBCQVMg0L/QvtCy0YLQvtGA0L3QviDQt9Cw0L/RgNC+0YHQuNC7INCw0LTRgNC10YEg0LLQutC70LDQtNC60LgiLCJjbGFzcyI6InN0cmluZyIsImlzX2RlZiI6ZmFsc2V9XX0=*/
+   log("Через минуту BAS повторно запросил адрес вкладки")
+   section_end()!
+
+})!]]></Script>
+     <ModuleInfo><![CDATA[{
+}
+]]></ModuleInfo>
+     <Modules/>
+     <EmbeddedData><![CDATA[[]]]></EmbeddedData>
+     <Schema></Schema>
+     <ConnectionIsRemote>false</ConnectionIsRemote>
+     <ConnectionServer></ConnectionServer>
+     <ConnectionPort></ConnectionPort>
+     <ConnectionLogin></ConnectionLogin>
+     <ConnectionPassword></ConnectionPassword>
+     <HideDatabase>false</HideDatabase>
+     <DatabaseAdvanced>true</DatabaseAdvanced>
+     <DatabaseAdvancedDisabled>false</DatabaseAdvancedDisabled>
+     <ScriptName></ScriptName>
+     <ProtectionStrength>4</ProtectionStrength>
+     <UnusedModules>2FA;AI;AICaptcha;BrowserControlTools;ClickCaptcha;InMail;JSON;Path;PhoneVerification;QRCode;String;ThreadSync;URL</UnusedModules>
+     <IsCustomIcon>false</IsCustomIcon>
+     <HideBrowsers>false</HideBrowsers>
+     <URLWithServerConfig></URLWithServerConfig>
+     <ShowAdvanced>false</ShowAdvanced>
+     <IntegrateScheduler>false</IntegrateScheduler>
+     <SingleInstance>false</SingleInstance>
+     <CopySilent>false</CopySilent>
+     <IsEnginesInAppData>false</IsEnginesInAppData>
+     <CompileType>NoProtection</CompileType>
+     <ScriptVersion></ScriptVersion>
+     <AvailableLanguages>en</AvailableLanguages>
+     <EngineVersion>31.3.4</EngineVersion>
+     <ModulesMetaJson>{
+    &quot;Archive&quot;: false,
+    &quot;FTP&quot;: false,
+    &quot;Excel&quot;: false,
+    &quot;SQL&quot;: false,
+    &quot;ReCaptcha&quot;: false,
+    &quot;FunCaptcha&quot;: false,
+    &quot;HCaptcha&quot;: false,
+    &quot;GeeTest&quot;: false,
+    &quot;SmsReceive&quot;: false,
+    &quot;Checksum&quot;: false,
+    &quot;MailDeprecated&quot;: false
+}
+</ModulesMetaJson>
+     <OutputTitle1 en=""/>
+     <OutputTitle2 en=""/>
+     <OutputTitle3 en=""/>
+     <OutputTitle4 en=""/>
+     <OutputTitle5 en=""/>
+     <OutputTitle6 en=""/>
+     <OutputTitle7 en=""/>
+     <OutputTitle8 en=""/>
+     <OutputTitle9 en=""/>
+     <OutputVisible1>1</OutputVisible1>
+     <OutputVisible2>1</OutputVisible2>
+     <OutputVisible3>1</OutputVisible3>
+     <OutputVisible4>0</OutputVisible4>
+     <OutputVisible5>0</OutputVisible5>
+     <OutputVisible6>0</OutputVisible6>
+     <OutputVisible7>0</OutputVisible7>
+     <OutputVisible8>0</OutputVisible8>
+     <OutputVisible9>0</OutputVisible9>
+     <ModelList/>
+</BrowserAutomationStudioProject>
+
+<!-- BAS interface backup v1: none -->
+<!-- BAS tests backup v1: none -->
+<!-- BAS test database backup v1: none -->

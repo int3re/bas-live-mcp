@@ -43,7 +43,15 @@ async function statusRow(root,worker,rev,superseded) {
   return {worker,pid:s.pid,thread:s.thread,revision:version(worker,latest),queued:latest,
     received:s.received,receivedAt:s.receivedAt,phase:s.phase,blockId:s.blockId,lastSeen:s.time,
     active:s.phase!=='complete' && !superseded?.has(worker) && alive(s.pid),pending:latest>s.received,
+    ...(positive(s.browserPid) && s.browserPid<=2147483647?{browserPid:s.browserPid}:{}),
+    ...(s.controlVersion===2?{controlVersion:2,paused:s.paused===true,controlId:s.controlId,
+      trace:(Array.isArray(s.trace)?s.trace:[]).slice(-40).filter(x=>positive(x.id)&&positive(x.time))
+        .map(x=>({id:x.id,time:x.time,after:!!x.after})),
+      observed:Object.fromEntries(Object.entries(s.observed||{}).filter(([k,v])=>/^[A-Z][A-Z_0-9]{0,62}$/.test(k) &&
+        !/PASS|TOKEN|COOKIE|SECRET|KEY|CREDENTIAL|AUTH|SESSION|LOGIN|EMAIL|PHONE/.test(k) &&
+        ['number','string','boolean'].includes(typeof v)).slice(0,16))}:{}),
     ...(Number.isInteger(s.draftCount)?{draftCount:s.draftCount}:{}),
+    ...(Array.isArray(s.domReads)?{domReads:s.domReads.slice(-32).filter(id=>Number.isSafeInteger(id) && id>0)}:{}),
     applied:s.applied.slice(-32).map(({id,anchor,version,time})=>({id,anchor,version,time})),
     fault:s.fault ? {kind:['plan','dom'].includes(s.fault.kind)?s.fault.kind:'block',id:s.fault.id,version:s.fault.version} : null};
 }

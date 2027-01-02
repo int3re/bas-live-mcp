@@ -37,8 +37,13 @@ export function describeSavedXml(bytes,{project,id,parentId,offset=0,limit=40}) 
   const {rows}=inspectWorkerXml(bytes.toString('utf8'),{includeFunctions:true});
   const base={source:'xml',project:posix(project),actions:rows.length,canEditNative:false,
     diskStamp:createHash('sha256').update(bytes).digest('hex')};
-  const describe=row=>({id:row.id,parentId:row.parentId,type:row.action,comment:row.comment.slice(0,256),
-    functionName:row.functionName,container:row.container,codeChars:row.code.length});
+  const describe=row=>{
+    const m=row.metadata;
+    const attributes={donotexecuteduringrecord:!!m.e,color:String(m.c||''),is_fold:!!m.f,is_favorite:!!m.fav};
+    if(row.action==='function')attributes.fd=typeof m.fd==='string'?JSON.parse(m.fd||'{}'):m.fd||{};
+    return {id:row.id,parentId:row.parentId,type:row.action,comment:row.comment.slice(0,256),
+      functionName:row.functionName,container:row.container,codeChars:row.code.length,attributes};
+  };
   if (id) {
     const row=rows.find(r=>r.id===id);
     if (!row) throw Error('В сохранённом XML нет такого действия.');
@@ -48,6 +53,7 @@ export function describeSavedXml(bytes,{project,id,parentId,offset=0,limit=40}) 
       const field=row.dat.d?.find(f=>f?.id==='Code');
       if (typeof field?.data==='string') {
         action.source=field.data.slice(offset,offset+32000);
+        action.dat={s:'custom',v:row.dat.v,d:[{id:'Code',type:field.type,class:field.class,data:action.source}]};
         action.sourceChars=field.data.length;
         if (offset+32000<field.data.length) action.nextOffset=offset+32000;
       }

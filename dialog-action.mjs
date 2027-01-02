@@ -32,7 +32,7 @@ export async function reconnect({dir,project,dialog,choice,previous,previousSess
     await sleep(400);
     let status,identity;
     try {
-      status=await read({dir,attach:async()=>{
+      status=await read({dir,previousSession,attach:async()=>{
         const c=await attach({dir,previousSession});
         identity=c.identity;
         return c;

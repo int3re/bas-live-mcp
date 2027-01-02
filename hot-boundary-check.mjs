@@ -6,7 +6,8 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {withClient} from './client.mjs';
 
 await withClient(async call=>{
-  const {project}=await call('bas_status');
+  const {project,background}=await call('bas_status');
+  assert.equal(background,true,'Use only a background BAS fixture.');
   assert.ok(project.endsWith('/.lab/native.xml'));
   const original=await call('bas_read',{project});
   assert.equal(original.busy,false);

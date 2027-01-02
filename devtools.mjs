@@ -6,7 +6,7 @@ export async function channel(url, onEvent=()=>{}, onClose=()=>{}) {
   function disconnected() {
     if (closed) return;
     closed = true;
-    for (const p of pending.values()) p.fail(Error('Связь с BAS прервана. Сверьте результат через bas_status и bas_read перед повтором.'));
+    for (const p of pending.values()) p.fail(Object.assign(Error('Связь с BAS прервана. Сверьте результат через bas_status и bas_read перед повтором.'),{code:'BAS_DISCONNECTED'}));
     onClose();
   }
   ws.addEventListener('close', disconnected);
@@ -19,7 +19,14 @@ export async function channel(url, onEvent=()=>{}, onClose=()=>{}) {
     if (!p) return;
     if (msg.error || msg.result?.exceptionDetails) {
       const problem = msg.result?.exceptionDetails?.exception?.description || msg.error?.message || 'Ошибка BAS';
-      p.fail(Error(problem.split('\n')[0].slice(0, 600)));
+      const error=Error(problem.split('\n')[0].slice(0, 600));
+      const details=msg.result?.exceptionDetails;
+      if(details){
+        const frame=details.stackTrace?.callFrames?.find(f=>!f.url);
+        const loc=frame || details;
+        error.basLocation={line:loc.lineNumber??-1,column:loc.columnNumber??0};
+      }
+      p.fail(error);
     } else p.done(msg.result);
   });
   await new Promise((ok, fail) => {

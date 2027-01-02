@@ -1,6 +1,8 @@
 // Isolated demo only. "prepare" supplies Studio input. "pack" assembles a
 // local NoProtection folder using the installed, unchanged BAS launcher.
-// No command starts an executable or touches a pre-existing application.
+// Only "start" launches the separately prepared, local demo on a private desktop.
+import {launchBackground} from './background-desktop.mjs';
+import {markDemo,maintain} from './session-storage.mjs';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {lstat,mkdir,readFile,realpath,writeFile,cp,readdir} from 'node:fs/promises';
@@ -28,6 +30,7 @@ export async function localPackage(folder,build) {
   const source=join(root,'RemoteExecuteScript');
   const original=join(source,'RemoteExecuteScript.exe');
   assert.equal(digest(await readFile(original)),launcherHash,'Unexpected launcher version.');
+  await markDemo(folder,'packing');
   await mkdir(dist);
   const entry=join(dist,name+'.exe');
   await cp(original,entry,{force:false,errorOnExist:true});
@@ -47,10 +50,26 @@ export async function localPackage(folder,build) {
   const bytes=await readFile(build);
   await writeFile(join(data,'project.xml'),bytes,{flag:'wx'});
   assert.equal(digest(await readFile(entry)),launcherHash);
-  console.log('Local BAS package. Start this command in a separate PowerShell. First start downloads the BAS engine.');
-  console.log("Start-Process -WindowStyle Hidden -WorkingDirectory '"+dist.replaceAll("'","''")+
-    "' -FilePath '"+entry.replaceAll("'","''")+"' -ArgumentList '--silent' -PassThru");
+  await markDemo(folder,'packed');
+  await maintain();
+  console.log('The first start downloads the BAS engine. Use this command for a private desktop:');
+  console.log('node worker-exe-check.mjs start "'+basename(folder)+'"');
   console.log('Project SHA-256',digest(bytes));
+}
+
+async function startDemo(name) {
+  assert.match(name,/^exe-[0-9a-f]{8}$/);
+  const root=await realpath(lab),folder=join(root,name);
+  const dist=join(folder,demoName(folder)),exe=join(dist,demoName(folder)+'.exe');
+  for (const path of [folder,dist,exe,join(folder,'build.xml'),join(dist,'data','project.xml')])
+    assert.equal((await realpath(path)).toLowerCase(),path.toLowerCase(),'Unexpected demo link');
+  assert.equal(digest(await readFile(exe)),launcherHash,'Unexpected demo launcher');
+  assert.ok((await readFile(join(folder,'build.xml'))).equals(await readFile(join(dist,'data','project.xml'))),
+    'Unexpected demo project');
+  await markDemo(folder,'started');
+  const app=await launchBackground('demo',{cwd:dist});
+  app.unref();
+  console.log('Background demo PID',app.pid);
 }
 
 function localActions(thread,pid) {
@@ -479,7 +498,9 @@ if (process.argv[1] && resolve(process.argv[1])===fileURLToPath(import.meta.url)
   const [mode,path,...rest]=process.argv.slice(2);
   if ((mode==='prepare' || mode==='pack') && (!path || path==='--stress') && !rest.length)
     await prepare(mode==='pack',path==='--stress');
+  else if (mode==='start' && path && !rest.length) await startDemo(path);
   else if (mode==='verify' && path && !rest.length) await verify(path);
   else if (mode==='verify-io' && path && !rest.length) await verify(path,true);
   else throw Error('Use node worker-exe-check.mjs prepare, pack, verify or verify-io <prepared.xml>');
+  if(mode.startsWith('verify')) await markDemo(dirname(path),'verified');
 }

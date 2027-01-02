@@ -180,7 +180,10 @@ test('semaphore bounds and literal response metadata are checked before enqueuei
   const {dat,op}=compileTemplate(loop,{Selector:'li'},child);
   assert.equal(dat.p.css,'>CSS>li');
   assert.equal(op.f.Selector,dat.p.css);
-  assert.match(templateSource([loop]),/__basMcpDomLoop=function/);
+  const native=templateSource([loop]);
+  assert.match(native,/get_element_selector\(_SELECTOR, true\)\.length\(\)!/);
+  assert.doesNotMatch(native,/__basMcpDomLoop|__basMcpDomLength/);
+  assert.match(templateSource([loop],'cdp'),/__basMcpDomLoop=function/);
 });
 
 test('library containers insert repeatedly as separate native trees, with no live bridge in the export',()=>{

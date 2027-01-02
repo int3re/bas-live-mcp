@@ -1,6 +1,6 @@
 {
   "name": "bas-live-mcp",
-  "version": "1.19.0",
+  "version": "2.0.1",
   "private": true,
   "type": "module",
   "engines": {
@@ -8,10 +8,23 @@
   },
   "scripts": {
     "start": "node server.mjs",
+    "storage:check": "node session-storage.mjs",
+    "storage:clean": "node session-storage.mjs --apply",
     "autopilot:resume": "node autopilot.mjs --resume",
     "test": "node --test \"test/*.test.mjs\"",
     "test:live": "node live-check.mjs",
+    "test:editor": "node editor-check.mjs",
+    "test:vidu": "node vidu-check.mjs",
+    "test:vidu:compat": "node vidu-check.mjs --compat",
+    "test:vidu:dom": "node vidu-check.mjs --dom",
+    "test:vidu:run": "node vidu-runtime-check.mjs --run",
+    "test:vidu:exe": "node vidu-runtime-check.mjs --exe",
+    "test:vidu:run:native": "node vidu-runtime-check.mjs --run --native",
+    "test:vidu:exe:native": "node vidu-runtime-check.mjs --exe --native",
+    "test:vidu:native": "node vidu-check.mjs --native",
     "test:record": "node record-open-check.mjs",
+    "test:studio-record": "node record-open-check.mjs --via-studio",
+    "test:upgrade": "node upgrade-check.mjs",
     "test:studio": "node record-open-check.mjs --studio",
     "test:traffic": "node traffic-check.mjs",
     "test:runtime": "node runtime-check.mjs",
@@ -31,6 +44,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.3",
+    "typescript": "5.9.3",
     "zod": "4.6.7"
   }
 }

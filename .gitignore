@@ -13,6 +13,8 @@ node_modules/
 # Local runs, exports, captures and backups
 .lab/
 .runtime/
+.bas-mcp/
+evidence/rea-2.0-studio-helper-31.5.0.json
 .opening
 logs/
 projectbackups/
@@ -29,7 +31,11 @@ not_first_run.txt
 *.jsonl
 *.ndjson
 *.xml*
+/autosaves/
 !/examples/BAS-MCP-Demo.xml
+!/examples/test_vidu_browser.xml
+!/examples/test_vidu_browser_fixed.xml
+!/examples/test_vidu_browser_stable.xml
 !/examples/Worker-Library.xml
 /evidence/*
 !/evidence/verification.md

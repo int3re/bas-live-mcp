@@ -84,6 +84,13 @@ export async function observeRuntime(f,emit) {
   try { unsubscribe=await subscribe({project:f.project,sources:f.sources,receive,error:errors}); }
   catch(e) { locator?.close(); throw e; }
   return {
+    liveBrowser({worker,pid,thread}) {
+      const w=workers.get(worker);
+      if (!w || !f.active || w.state!=='connected' || !w.browser ||
+          (pid!==undefined && pid!==w.pid) || (thread!==undefined && thread!==w.thread))
+        throw Error('Нет подключённого браузера у этого worker. Сверьте bas_traffic_status.');
+      return {browser:w.browser,worker:w.worker,pid:w.pid,thread:w.thread};
+    },
     stats({pid,thread,worker,offset=0,limit=100}={}) {
       const entries=[...workers.values()].filter(w=>
         (pid===undefined || pid===w.pid) && (thread===undefined || thread===w.thread) && (!worker || w.worker===worker));

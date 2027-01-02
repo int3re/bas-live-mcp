@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFile,writeFile,mkdir} from 'node:fs/promises';
+import {startSession,trackFixture,finishSession} from '../session-storage.mjs';
+import {readFile,writeFile} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -156,15 +157,17 @@ async function until(call,job,target) {
   }
   assert.fail('Timed out waiting for '+target);
 }
-test('a stale saved XML cannot be accepted and a scheduled run can be cancelled',{skip:process.platform!=='win32'},async()=>{
+test('a stale saved XML cannot be accepted and a scheduled run can be cancelled',{skip:process.platform!=='win32'},async t=>{
   const dir=new URL('../.lab/test-pilot-'+randomUUID()+'/',import.meta.url);
-  await mkdir(dir,{recursive:true});
+  const tmp=await startSession(fileURLToPath(dir),'fixture');
+  t.after(()=>finishSession(tmp));
   const project=fileURLToPath(new URL('stale.xml',dir));
   await writeFile(project,demo,{flag:'wx'});
   await withClient(async call=>{
     const {job}=await call('bas_autopilot',{action:'create',project,goals:['log_functions']});
     const {planId}=await until(call,job,'review');
     await writeFile(project,demo.replace('42;','43;'));
+    await trackFixture(project);
     await call('bas_autopilot',{action:'approve',job,planId});
     const state=await until(call,job,'failed');
     assert.equal(state.output,undefined);
@@ -178,11 +181,13 @@ test('a stale saved XML cannot be accepted and a scheduled run can be cancelled'
   });
 });
 
-test('detached jobs persist across MCP clients, page ideas and verify only selected edits',{skip:process.platform!=='win32'},async()=>{
+test('detached jobs persist across MCP clients, page ideas and verify only selected edits',{skip:process.platform!=='win32'},async t=>{
   const dir=new URL('../.lab/test-pilot-'+randomUUID()+'/',import.meta.url);
-  await mkdir(dir,{recursive:true});
+  const tmp=await startSession(fileURLToPath(dir),'fixture');
+  t.after(()=>finishSession(tmp));
   const project=fileURLToPath(new URL('example.xml',dir)), original=withSection(click());
   await writeFile(project,original,{flag:'wx'});
+  await trackFixture(project);
   const {job}=await withClient(call=>call('bas_autopilot',{action:'create',project,mode:'review',goals:['log_functions','wait_clicks']}));
   await withClient(async call=>{
     const {planId}=await until(call,job,'review');

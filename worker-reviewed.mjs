@@ -106,10 +106,18 @@ const approved={
   }
 };
 const hash=s=>createHash('sha256').update(s).digest('base64url');
+// 31.5.0 keeps the same local Ollama configuration and text chat contract.
+// Match the complete release as a unit. The MCP form still has no provider,
+// token, attachment or tool controls.
+const ai315={
+  manifest:'miXimATLefmjv-N27NO7mKQtUP7PHsSy48i0xGS-p-M',
+  engine:'D_jAD2FjxsFg-1evC8bZnpGvEMz1Fri247vFfOIZ2o4',
+  codes:{AiConfig:'d6nzjh9wPwp4ZhCoO6nd-Cw0bxum67r6AVz_up6tgQY',AiChat:approved.AI.codes.AiChat}
+};
 
 export async function reviewedModules(root,only) {
   const result=[];
-  for(const [module,reference] of Object.entries(approved)) {
+  for(const [module,base] of Object.entries(approved)) {
     if(only && module!==only) continue;
     const dir=join(root,'modules',module);
     async function read(name) {
@@ -126,7 +134,9 @@ export async function reviewedModules(root,only) {
     try {
       if (!(await lstat(dir)).isDirectory()) continue;
       const manifest=await read('manifest.json');
-      if (hash(manifest)!==reference.manifest) continue;
+      const signature=hash(manifest);
+      const reference=module==='AI' && signature===ai315.manifest?ai315:base;
+      if (signature!==reference.manifest) continue;
       const {actions,engine}=JSON.parse(manifest);
       if (hash((await Promise.all(engine.map(read))).join('\n'))!==reference.engine) continue;
       for(const [action,digest] of Object.entries(reference.codes)) {

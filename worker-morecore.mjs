@@ -1,4 +1,4 @@
-// BAS 31.3.4, ordinary CSS interaction and coordinate forms. Inspect only
+// BAS 31.3.4 and 31.5.0, ordinary CSS interaction and coordinate forms. Inspect only
 // the pinned toolbox markup. Never evaluate underscore or selector scripts.
 import {createHash} from 'node:crypto';
 import {lstat,readFile} from 'node:fs/promises';
@@ -51,6 +51,14 @@ const approved={
 };
 
 export const allowedAttribute=/^(?:title|placeholder|alt|aria-label|aria-description|aria-checked|aria-expanded)$/i;
+// In 31.5.0 the three templates gained an optional StrictClick checkbox.
+// Compile only their unchecked default. Existing non-default controls must
+// still pass the exact Dat/fields match in worker-templates.
+const click315={
+  typeelement:'YhVEBzis8EEponuHqPu6uJemeNcgcWtFHSFNxSfnAoA',
+  clickelement:'-NpFXHHIG3ULfpkc4Ntdic3S70m8JE2hKtRFwaBheD8',
+  moveandclickelement:'gJOkeocYqD8eAuDOq-NtDOU38ZE96m_4TTixyohVeuU'
+};
 const normalize=s=>s.trim().split('\n').map(l=>l.trim()).join('\n');
 const string=id=>({id,type:'constr',class:'string',classes:['string'],data:'',required:true});
 const integer=(id,data)=>({id,type:'constr',class:'int',data,required:true});
@@ -209,9 +217,14 @@ export async function moreCore(root,includeReviewed=false) {
   if (acquisition) forms.push(acquisition);
   for (const [action,digest] of Object.entries(known)) {
     const ui=templates.get(action);
-    const source=templates.get(action+'_code');
+    let source=templates.get(action+'_code');
     const extra=action.startsWith('moveandclick') ? '\n'+templates.get('mouseclicksettings') : '';
-    if (!source || !ui || createHash('sha256').update(ui+'\n'+source+extra).digest('base64url')!==digest) continue;
+    if (!source || !ui) continue;
+    const signature=createHash('sha256').update(ui+'\n'+source+extra).digest('base64url');
+    if (signature===click315[action]) {
+      source=source.replace(/^<% var check_click_occlusion = .*\n/m,'')
+        .replace(/^<% if\(check_click_occlusion\)\{ %>\n[\s\S]*?^<% \} %>\n/gm,'');
+    } else if (signature!==digest) continue;
     if (Object.hasOwn(browserDigests,action)) {
       forms.push(browserForm(action));
       continue;

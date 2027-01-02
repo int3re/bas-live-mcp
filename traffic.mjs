@@ -8,6 +8,7 @@ import {observeRuntime,totals} from './runtime-feed.mjs';
 export class Traffic {
   #feed;
   #starting=false;
+  get observing(){return this.#starting || !!this.#feed?.active;}
 
   async start(c,{project,mode='record',sources='both',previewChars=1200,capacity=2000}) {
     if (this.#starting) throw Error('Наблюдение уже запускается.');
@@ -144,6 +145,24 @@ export class Traffic {
 
   isRuntime(project) { return this.#feed?.project===project && this.#feed.mode==='runtime'; }
 
+  // The protocol session which observed a request is the only one that can
+  // retrieve its response. Never resolve a worker using the thread number alone.
+  browserBinding(c,input) {
+    const f=this.#match(input.project,c);
+    const select=()=>{
+      if (f!==this.#feed || !f.active || (input.session && input.session!==f.session))
+        throw Error('Подписка изменилась. Сверьте bas_traffic_status.');
+      if (input.worker && f.runtime) return f.runtime.liveBrowser(input);
+      if (!input.worker && c && f.browser) return {browser:f.browser};
+      throw Error('Для этого браузера нет подписки. Сверьте проект, worker и sources в bas_traffic_status.');
+    };
+    const {browser,...execution}=select();
+    return {browser,execution,session:f.session,verify:async()=>{
+      if (select().browser!==browser) throw Error('Браузер потока изменился.');
+      if (c) await f.verify();
+    }};
+  }
+
   async runtimeLatest(input) {
     const f=this.#match(input.project);
     if (!f.runtime) throw Error('Для фильтров потоков требуется mode=runtime.');
@@ -159,8 +178,24 @@ export class Traffic {
       browser:f.browser?.stats(),clientErrors:f.errors,totals:f.totals,...f.journal.stats()};
   }
 
+  // Capture intent before a version switch. Only restore this exact observer
+  // after the new project and browser have been independently confirmed.
+  onRestart(c,project) {
+    const f=this.#feed;
+    if (!f?.active || f.mode!=='record' || f.project!==project || f.identity!==c.identity) return;
+    return async client=>{
+      if (f!==this.#feed || f.cancelled) return {active:false,restored:false};
+      if (f.active) await this.#finish(f,'browser_restarted');
+      if (f!==this.#feed || f.cancelled) return {active:false,restored:false};
+      const {sources,previewChars,capacity}=f;
+      const result=await this.start(client,{project,sources,previewChars,capacity});
+      return {active:result.active,restored:true,session:result.session,resetCursor:true};
+    };
+  }
+
   async stop(project) {
     const f=this.#match(project);
+    f.cancelled=true;
     await this.#finish(f,'stopped');
     return this.status(project);
   }

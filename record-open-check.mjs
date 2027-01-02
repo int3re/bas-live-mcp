@@ -1,17 +1,21 @@
-// Opt-in Windows test for a separate, idle Studio installation. Never uses the user's XML.
+// Opt-in Windows test with a private Studio workspace. Never uses the user's XML.
+import {runtime} from './connection.mjs';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {mkdir,mkdtemp,readFile,realpath,writeFile} from 'node:fs/promises';
+import {desktopCommand,desktopShell} from './background-desktop.mjs';
+import {randomBytes} from 'node:crypto';
+import {startSession,trackFixture,finishSession} from './session-storage.mjs';
+import {readFile,realpath,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {withClient} from './client.mjs';
+import {recordSession} from './record-session.mjs';
 
-if (process.platform!=='win32' || !process.env.BAS_RECORD_TEST_RUNTIME)
-  throw Error('Укажите BAS_RECORD_TEST_RUNTIME с отдельной тестовой установкой BAS 31.3.4.');
-process.env.BAS_RUNTIME=await realpath(process.env.BAS_RECORD_TEST_RUNTIME);
+if (process.platform!=='win32') throw Error('Нужна Windows.');
+process.env.BAS_RUNTIME=await realpath(process.env.BAS_RECORD_TEST_RUNTIME || await runtime());
 const lab=fileURLToPath(new URL('./.lab/',import.meta.url));
-await mkdir(lab,{recursive:true});
-const project=join(await mkdtemp(join(lab,'record-')),'Проект 6.xml').replaceAll('\\','/');
+const tmp=await startSession(join(lab,'record-'+randomBytes(3).toString('hex')),'fixture');
+const project=join(tmp,'Проект 6.xml').replaceAll('\\','/');
 const demo=await readFile(new URL('./examples/BAS-MCP-Demo.xml',import.meta.url),'utf8');
 const models=[1,2,3,4,5,6].map(i=>{
   const name='RECORD_FIELD_'+i,section=i<=3?'SectionAlpha':'SectionBeta',type=i<=3?'FixedInteger':'FixedString';
@@ -34,8 +38,22 @@ const xml=demo.replace('<ModelList/>','<ModelList>'+models.join('')+'</ModelList
     '}','section_end()!','_call(_on_start, null)!',...(studio?[waitBlock]:[]),block
   ].join('\r\n'));
 await writeFile(project,xml,{flag:'wx'});
-if (studio) await checkStudio();
-else await checkRecord();
+await trackFixture(project);
+async function checkAgentDisabled() {
+  const session=await recordSession(process.env.BAS_RUNTIME);
+  assert.equal(session.source,project);
+  assert.equal(session.background,true);
+  execFileSync(desktopShell(),desktopCommand('check',session.id,session.pid),
+    {windowsHide:true,timeout:12000});
+  assert.equal((await readFile(join(session.cwd,'agent_settings.ini'),'utf8')).trim(),'AgentAutostart=false');
+}
+
+try {
+  if (studio) await checkStudio();
+  else await checkRecord();
+} finally {
+  await finishSession(tmp);
+}
 
 async function checkStudio() {
   const pid=await withClient(async call=>{
@@ -46,6 +64,8 @@ async function checkStudio() {
     const xmlRows=await call('bas_read',{project,source:'xml',limit:10});
     assert.deepEqual(xmlRows.rows.map(r=>r.id),[101,102,108,100]);
     const opened=await call('bas_open',{project,mode:'studio',resources:{RECORD_FIELD_2:88}});
+    await checkAgentDisabled();
+    assert.equal(opened.background,true);
     assert.equal(opened.state,'studio_ready');
     assert.equal(opened.running,false);
     assert.equal(opened.editorReady,false);
@@ -78,35 +98,51 @@ async function checkStudio() {
       assert.equal(s.editorReady,false);
       assert.equal(s.basPid,pid);
       assert.equal(s.running,state==='running');
+      if (s.running) await checkAgentDisabled();
       if (state==='run_report') assert.equal(s.report.failures,0);
     }
     assert.equal(await readFile(project,'utf8'),xml);
   });
-  console.log('OK. Два клиента MCP, две секции, отмена формы, запуск, остановка и отчёт. BAS оставлен на главном экране.');
+  console.log('OK. Два клиента MCP, две секции, отмена формы, запуск, остановка и отчёт. Проверен фоновый запуск.');
 }
 
 async function checkRecord() {
   const pid=await withClient(async call=>{
     assert.equal((await call('bas_status')).state,'disconnected');
-    const first=await call('bas_open',{project,mode:'record',resources:{RECORD_FIELD_2:88}});
+    const viaStudio=process.argv.includes('--via-studio');
+    const opened=await call('bas_open',{project,mode:viaStudio?'studio':'record',
+      resources:{RECORD_FIELD_2:88},autoUpdateActions:false,autoSave:false});
+    assert.equal(opened.launchRequested,true);
+    assert.equal(opened.resourcesApplied,true);
+    if(viaStudio)assert.equal(opened.state,'studio_ready');
+    const first=viaStudio?await call('bas_open',{project,mode:'record',autoUpdateActions:false,autoSave:false}):opened;
+    if(viaStudio){
+      assert.equal(first.recordAction,'invoked');
+      assert.equal(first.launchRequested,false);
+      assert.equal(first.basPid,opened.basPid);
+      assert.equal(first.mode,'record');
+    }
+    await checkAgentDisabled();
+    assert.equal(first.background,true);
     assert.equal(first.state,'resource_input');
     assert.equal(first.project,project);
-    assert.equal(first.launchRequested,true);
-    assert.equal(first.resourcesApplied,true);
     const status=await call('bas_status');
     assert.equal(status.dialog.pid,first.dialog.pid);
     assert.equal(status.next,'wait_for_resource_confirmation');
     const again=await call('bas_open',{project});
     assert.equal(again.launchRequested,false);
     assert.equal(again.dialog.pid,status.dialog.pid);
-    const counts=execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-File',
-      fileURLToPath(new URL('./test/record-fields.ps1',import.meta.url)),String(status.dialog.pid)],{encoding:'utf8'});
+    const binding=await recordSession(process.env.BAS_RUNTIME);
+    assert.ok(binding?.background && binding.pid===status.dialog.pid);
+    const counts=execFileSync(desktopShell(),desktopCommand('fields',binding.id,binding.pid),
+      {windowsHide:true,encoding:'utf8',timeout:12000});
     assert.equal(counts.trim(),'1,1,1,1,1,1,1,1,3,3');
     return status.dialog.pid;
   });
   await withClient(async call=>{
     assert.equal((await call('bas_status')).dialog.pid,pid);
     const result=await call('bas_open',{project,confirmResources:true,waitForEditor:true});
+    await checkAgentDisabled();
     assert.equal(result.resourceConfirmation,'invoked');
     assert.equal(result.state,'ready');
     assert.equal(result.basPid,pid);
@@ -121,5 +157,5 @@ async function checkRecord() {
     assert.ok(snapshot.includes('function TestFunction()'));
     assert.equal(await readFile(project,'utf8'),xml);
   });
-  console.log('OK. Два клиента MCP, один процесс BAS, 6 полей, 2 секции. Исходник не изменён. Тестовый редактор оставлен открытым.');
+  console.log('OK. Два клиента MCP, один процесс BAS, 6 полей, 2 секции. Исходник не изменён. Проверен отдельный рабочий стол.');
 }

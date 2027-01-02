@@ -4,6 +4,7 @@ import { promisify } from 'node:util';
 import { channel } from './devtools.mjs';
 import { BrowserEvents, resourceType } from './browser-events.mjs';
 import { formatTraffic } from './traffic-format.mjs';
+import {maskResponse,maskText} from './browser-output.mjs';
 
 // Pin both loopback endpoints to the same installed BAS worker. Never search
 // for other browsers or accept caller-supplied hosts, ports or target ids.
@@ -20,7 +21,7 @@ if ($browser.Count -ne 1 -or $browser[0].CommandLine -notmatch '--remote-debuggi
 $port = [int]$Matches[1]
 $listener = @(Get-NetTCPConnection -LocalAddress '127.0.0.1' -LocalPort $port -State Listen)
 if ($listener.Count -ne 1 -or $listener[0].OwningProcess -ne $browser[0].ProcessId) {throw 'Wrong owner'}
-Write-Output $port
+[PSCustomObject]@{port=$port;workerVersion=[int]((Split-Path -Leaf $dir).Split('.')[1]);workerPid=$worker.Id;browserPid=$browser[0].ProcessId}|ConvertTo-Json -Compress
 `;
 export function browserEndpoint(address,port) {
   const prefix = 'ws://127.0.0.1:'+port+'/devtools/browser/';
@@ -29,21 +30,26 @@ export function browserEndpoint(address,port) {
   return address;
 }
 
-export async function browserAddress(editor) {
-  let port;
+export async function browserInstance(editor) {
+  let info;
   try {
     const executable=join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe');
     const {stdout}=await promisify(execFile)(executable,['-NoProfile','-NonInteractive','-Command',locate],{
       env:{...process.env,BAS_TRAFFIC_DIR:editor.dir,BAS_TRAFFIC_SESSION:editor.session?.cwd||editor.dir,BAS_TRAFFIC_PORT:String(editor.port)},
-      windowsHide:true,timeout:12000,maxBuffer:16384
+      windowsHide:true,timeout:6000,maxBuffer:16384
     });
-    port=Number(stdout.trim());
-    if (!Number.isInteger(port) || port < 1024 || port > 65535) throw Error();
+    info=JSON.parse(stdout);
+    if (![info.port,info.workerVersion,info.workerPid,info.browserPid].every(n=>Number.isSafeInteger(n)&&n>0) ||
+        info.port<1024 || info.port>65535) throw Error();
   } catch { throw Error('Не найден отдельный браузер этого проекта BAS. Откройте браузер BAS в режиме записи.'); }
-  return addressAt(port);
+  return {...info,address:await addressAt(info.port)};
 }
 
-async function addressAt(port) {
+export async function browserAddress(editor) {
+  return (await browserInstance(editor)).address;
+}
+
+export async function addressAt(port) {
   const r=await fetch('http://127.0.0.1:'+port+'/json/version',{redirect:'error',signal:AbortSignal.timeout(2500)});
   if (!r.ok) throw Error('Нет ответа браузера BAS.');
   return browserEndpoint((await r.json()).webSocketDebuggerUrl,port);
@@ -130,6 +136,12 @@ export async function observeWorker(port,options) {
 }
 
 async function attachBrowser(url,{emit,previewChars,onClose},waitForWorker=false) {
+  const supplemental=[];
+  let serial=0;
+  function extra(record) {
+    supplemental.push({...record,seq:++serial,time:Date.now()});
+    if (supplemental.length>300) supplemental.shift();
+  }
   const sessions=new Map(), targets=new Map(), opening=new Set();
   let errors=0, closing=false;
   let ready;
@@ -152,9 +164,10 @@ async function attachBrowser(url,{emit,previewChars,onClose},waitForWorker=false
     targets.set(target.targetId,known || target);
     sessions.set(sessionId,known || target);
     try {
-      await socket.call('Network.enable',{maxPostDataSize:131072,maxResourceBufferSize:1048576,
+      await socket.call('Network.enable',{maxPostDataSize:131072,maxResourceBufferSize:8388608,
         maxTotalBufferSize:16777216},sessionId);
       if (!sessions.has(sessionId)) return;
+      if (target.type==='page') void socket.call('Page.enable',{},sessionId).catch(()=>{});
       ready();
       if (['iframe','page'].includes(target.type))
         await socket.call('Target.setAutoAttach',autoAttach,sessionId).catch(()=>{});
@@ -175,6 +188,18 @@ async function attachBrowser(url,{emit,previewChars,onClose},waitForWorker=false
         current.url=next?.url || '';
         if (next) current.parent=next.parent;
       }
+    } else if (sessions.has(sessionId) && (method==='Page.downloadWillBegin' || method==='Page.downloadProgress')) {
+      extra({kind:'download',pageId:describe(sessions.get(sessionId),targets).pageId,id:params.guid,
+        state:params.state||'started',received:params.receivedBytes,total:params.totalBytes});
+    } else if (sessions.has(sessionId) && /^Network\.webSocketFrame(Sent|Received)$/.test(method)) {
+      const {opcode,payloadData}=params.response||{};
+      let preview;
+      if (opcode===1 && previewChars && typeof payloadData==='string' && payloadData.length<=32768) {
+        try {preview=maskResponse(payloadData,'text/plain').slice(0,Math.min(previewChars,1000));}
+        catch {preview='[redacted]';}
+      }
+      extra({kind:'websocket',pageId:describe(sessions.get(sessionId),targets).pageId,
+        direction:method.endsWith('Sent')?'sent':'received',opcode,length:payloadData?.length,preview});
     } else if (sessions.has(sessionId) && method.startsWith('Network.')) {
       const target=method==='Network.requestWillBeSent' ? describe(sessions.get(sessionId),targets) : undefined;
       try { traffic.handle(sessionId,method,params,target)?.catch(()=>errors++); } catch { errors++; }
@@ -204,7 +229,10 @@ async function attachBrowser(url,{emit,previewChars,onClose},waitForWorker=false
     await Promise.all([...opening]);
     if (!sessions.size) throw Error('Браузер BAS не предоставил вкладку для наблюдения.');
     void socket.call('Target.setDiscoverTargets',{discover:true,filter}).catch(()=>{});
-    return { close, resources, stats:()=>({targets:targets.size,errors,
+    return { close, resources, address:()=>url, response:input=>traffic.response(input),
+      extra:(kind,p)=>({lastSeq:serial,firstSeq:supplemental[0]?.seq,events:supplemental.filter(x=>
+        x.seq>(p.after||0) && x.kind===kind && (!p.pageId||x.pageId===p.pageId)).slice(0,p.limit||50)}),
+      stats:()=>({targets:targets.size,errors,
       attachedTargets:[...targets.values()].map(target=>describe(target,targets))}) };
   } catch(e) { close(); throw e; }
 }

@@ -29,7 +29,11 @@ function readOptions(form,dat) {
 
 export async function inspectNative(c,p,editing=false) {
   const id = editing && p.mode!=='update' ? undefined : p.id;
-  const {ids,dat,revision,comment,busy,running,canEditNative}=await c.request('nativeInfo',{project:p.project,revision:p.revision,id});
+  const selected=p.functionName??valueOf(p.fields?.FunctionName);
+  const info=await c.request('nativeInfo',{project:p.project,revision:p.revision,id,
+    ...(selected!==undefined && {functionName:selected}),...(!editing && id && !p.action && {readHeader:true})});
+  if(info.functionHeader)return {...info,action:'function',editTool:'bas_function_schema_set'};
+  const {ids,dat,revision,comment,busy,running,canEditNative,attributes,functionProperties}=info;
   if (!id && !p.action && !editing) {
     const forms=new Set(await c.form({list:true}));
     await c.request('nativeInfo',{project:p.project,revision});
@@ -41,7 +45,13 @@ export async function inspectNative(c,p,editing=false) {
   if (!name) throw Error('Укажите action из bas_catalog или id существующего действия.');
   const action=resolveNativeName(name,ids);
   if (!action) throw Error('Действие отсутствует в текущем BAS. Проверьте native ID в bas_catalog и подключённые модули.');
-  if (action==='custom') throw Error('Для «Выполнить код» используйте bas_edit. Выберите нативное действие.');
+  if(action==='custom' && !editing && (!dat||dat.s==='custom')){
+    const code=field(dat,'Code');
+    return {project:p.project,revision,id,action,attributes,fields:[{id:'Code',type:'constr',class:'expression',
+      data:publicValue('Code',code?.data||'')}],editTool:'bas_edit',updateMode:'update',
+      warning:'Для асинхронных действий BAS ставьте ! после вызова, например _call_function(Name,{})!'};
+  }
+  if (action==='custom') throw Error('Для «Выполнить код» используйте bas_edit с mode=update для сохранения ID.');
   if (dat && dat.s!==action) throw Error('Тип блока не совпадает. Для смены действия используйте replace.');
   const functionName=p.functionName ?? valueOf(p.fields?.FunctionName) ?? field(dat,'FunctionName')?.data;
   const image=p.image ?? (p.selector ? false : !!dat?.p?.is_image);
@@ -50,7 +60,8 @@ export async function inspectNative(c,p,editing=false) {
   if (p.databaseFilters) for (const f of p.databaseFilters) {
     if (f.value) validateString(String(f.value.data));
   }
-  const form=await c.form({action,image,functionName,...(p.databaseFilters && {databaseFilters:p.databaseFilters})});
+  const form=await c.form({action,image,functionName,...(functionProperties && {functionProperties}),
+    ...(p.databaseFilters && {databaseFilters:p.databaseFilters})});
   if (!form || form.action!==action) throw Error('BAS не подтвердил форму действия.');
   if (editing) return buildNative(p,form,dat,image);
   // A project may have changed while the toolbox was rendering.
@@ -61,7 +72,7 @@ export async function inspectNative(c,p,editing=false) {
     return {...f,...(old?.class ? {class:old.class} : {}),data};
   });
   const result={project:p.project,revision,busy,running,canEditNative,...form,fields,options:readOptions(form,dat)};
-  if (id) Object.assign(result,{id,comment:publicValue('comment',comment || '')});
+  if (id) Object.assign(result,{id,attributes,comment:publicValue('comment',comment || '')});
   if (form.databaseTables) result.databaseFilters=(dat?.f || []).map(f=>({
     tableId:String(f.tableid),columnId:String(f.columnid),type:f.type,
     ...(f.val!=null && {value:{class:'expression',data:publicValue('filter',f.val)}})

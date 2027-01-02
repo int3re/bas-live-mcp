@@ -38,6 +38,10 @@ test('portable BAS discovery respects explicit, sibling and profile paths in tha
   assert.equal(await find(),newest);
   const verified = await marker(localApps,'31.3.4');
   assert.equal(await find(),verified);
+  await mkdir(join(localApps,'31.5.0'),{recursive:true});
+  assert.equal(await find(),verified);
+  const updated = await marker(localApps,'31.5.0');
+  assert.equal(await find(),updated);
   // An absent explicit path must never silently select an installed Studio.
   env.BAS_RUNTIME = join(root,'isolated','31.3.4');
   assert.equal(await find(),env.BAS_RUNTIME);

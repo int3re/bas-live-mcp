@@ -55,7 +55,8 @@ async function waitIdle(call) {
 
 try {
   await withClient(call=>withClient(async second=>{
-    const {project}=await call('bas_open',{project:file});
+    const {project,background}=await call('bas_open',{project:file,autoUpdateActions:false,autoSave:false});
+    assert.equal(background,true,'Use only a background BAS fixture.');
     assert.equal(await realpath(project),await realpath(file));
     const read=await call('bas_read',{project,id:100});
     assert.equal(read.actions,1);
