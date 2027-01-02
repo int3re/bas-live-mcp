@@ -3,7 +3,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { fileURLToPath } from 'node:url';
 
 // Only these standalone smoke tests create disposable Studio instances.
-const fixtureRunner=['live-check.mjs','traffic-check.mjs','record-open-check.mjs','upgrade-check.mjs','editor-check.mjs','vidu-check.mjs','vidu-runtime-check.mjs']
+const fixtureRunner=['live-check.mjs','traffic-check.mjs','record-open-check.mjs','upgrade-check.mjs','editor-check.mjs','catalog-live-check.mjs','vidu-check.mjs','vidu-runtime-check.mjs']
   .some(name=>process.argv[1]===fileURLToPath(new URL(name,import.meta.url)));
 
 export async function withClient(run) {

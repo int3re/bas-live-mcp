@@ -60,6 +60,7 @@ test('live owner, bound PID, restart, unknown storage, busy workers and failed p
   const {root,cwd}=await record(base);
   const other=join(dirname(root),randomUUID());
   await mkdir(other);
+  await writeFile(join(cwd,'MongoWrapper.dll'),'test component');
   assert.equal((await sweep({base,idle})).active,1);
   await setOwner(root,dead,base);
   const session=join(dirname(root),'session.json');
@@ -72,6 +73,7 @@ test('live owner, bound PID, restart, unknown storage, busy workers and failed p
   assert.equal(before.ready,1);
   assert.equal(before.unmanaged,1);
   assert.equal(await text(join(cwd,'prof','Cache')),'bytes');
+  assert.equal(await text(join(cwd,'MongoWrapper.dll')),'test component');
   await writeFile(join(base,'.opening'),'busy');
   assert.equal((await sweep({base,idle})).deferred,1);
   await writeFile(join(base,'.opening'),JSON.stringify({format:1,owner:dead}));

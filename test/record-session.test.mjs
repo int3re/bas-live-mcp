@@ -115,6 +115,22 @@ async function prepareFixture(t) {
   return {runtime,file,copy};
 }
 
+test('Studio resolves the local DB provider only for a project with an actual schema',async t=>{
+  const {runtime,file}=await prepareFixture(t);
+  const wrapper='MongoWrapper.dll';
+  await writeFile(join(runtime,wrapper),'installed');
+  const data=fixture.replace('section_insert()','/*<Schema>dummy</Schema>*/section_insert()')
+    .replace('<ModelList>','<!--<Schema>ignored</Schema>--><Schema>  </Schema><ModelList>');
+  await writeFile(file,data);
+  const empty=await prepareRecord(runtime,file);
+  await assert.rejects(lstat(join(empty.cwd,wrapper)),{code:'ENOENT'});
+  await writeFile(file,data.replace('<Schema>  </Schema>','<Schema>&lt;DataBase/&gt;</Schema>'));
+  const withDb=await prepareRecord(runtime,file);
+  assert.equal(await readFile(join(withDb.cwd,wrapper),'utf8'),'installed');
+  await writeFile(join(withDb.cwd,wrapper),'changed');
+  assert.equal(await readFile(join(runtime,wrapper),'utf8'),'installed');
+});
+
 test('Worker gets a fresh writable s directory for each Studio session',async t=>{
   const {runtime,file,copy}=await prepareFixture(t);
   const dir=join(copy.cwd,'s');

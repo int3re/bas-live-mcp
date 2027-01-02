@@ -71,7 +71,16 @@ async function populateRecord(dir,file,resources,state,{root,cwd,working}) {
       await copyFile(join(dir,item.name),join(cwd,item.name),constants.COPYFILE_EXCL);
   }
   await copyFile(file,working,constants.COPYFILE_EXCL);
-  state.sourceStamp=sha(await readFile(working));
+  const contents=await readFile(working);
+  state.sourceStamp=sha(contents);
+  // BAS resolves the database provider relative to its working directory.
+  // Only projects declaring a schema need this part of the installed engine.
+  const projectXml=contents.toString('utf8').replace(/<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?-->/g,'');
+  if (/<Schema>\s*[^<\s]/.test(projectXml)) {
+    const wrapper=join(dir,'MongoWrapper.dll');
+    const stat=await lstat(wrapper).catch(e=>{if(e.code!=='ENOENT')throw e;});
+    if(stat?.isFile())await copyFile(wrapper,join(cwd,'MongoWrapper.dll'),constants.COPYFILE_EXCL);
+  }
   let owner=file;
   if (state.autoUpdateActions && !resources) {
     const {upgradedCopy}=await import('./autosave.mjs');

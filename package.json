@@ -1,6 +1,6 @@
 {
   "name": "bas-live-mcp",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "private": true,
   "type": "module",
   "engines": {
@@ -36,6 +36,9 @@
     "test:exe:io": "node worker-exe-check.mjs verify-io",
     "demo:release": "node worker-release-check.mjs prepare",
     "test:release": "node worker-release-check.mjs verify",
+    "test:catalog:pack": "node catalog-live-check.mjs pack",
+    "test:catalog:run": "node catalog-live-check.mjs run",
+    "test:catalog:exe": "node catalog-live-check.mjs exe",
     "catalog:html": "node build-catalog.mjs",
     "catalog:workers": "node worker-coverage.mjs",
     "check": "node check.mjs",

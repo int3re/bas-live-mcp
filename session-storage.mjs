@@ -15,7 +15,7 @@ const marker='.bas-mcp-session.json';
 const shared=/^(?:html|modules|Worker\.\d+|custom|config|bearer|platforms|translations|iconengines|imageformats)$/i;
 const cache=/^(?:prof|cache|GPUCache|cache_helper|external|t|x|helperipc|s|e)$/i;
 const engineFile=/^(?:[\w.+-]+\.dll|FastExecuteScript\.exe|mongod(?:ump)?\.exe|mongorestore\.exe|RemoteExecuteScript\.exe|Scheduler\.exe)$/i;
-const copies=/^(?:browser_versions\.json|browser_code\.txt|chrome_command_line\.txt|settings_(?:interface|worker|multilogin)\.ini)$/i;
+const copies=/^(?:MongoWrapper\.dll|browser_versions\.json|browser_code\.txt|chrome_command_line\.txt|settings_(?:interface|worker|multilogin)\.ini)$/i;
 const disposable=/^(?:modules_transfered\.txt|remote_debugging_port\.txt|not_first_run\.txt)$/i;
 const safeName=/^(?:projectbackups?|backups?|logs?|results?|output|downloads?|\.git|\.codex|\.env|mcp\.json|settings\.json|.*\.xml(?:\..*)?|.*\.(?:bak|backup|mjs|ps1|har|pcap|sqlite|db)|(?:result|report|evidence|output)[-_.].*|(?:debug|panic)\.txt)$/i;
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');

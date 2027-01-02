@@ -26,6 +26,7 @@ export function desktopShell() {
 export function fixtureOwner(project,owner) {
   if (!project || !/^[1-9]\d{0,8}$/.test(owner||'')) return;
   const file=relative(fileURLToPath(new URL('.',import.meta.url)),project).replaceAll('\\','/');
+  if (/^\.lab\/exe-[a-f0-9]{8}\/demo\.mcp-workers-[a-f0-9]{10}\.xml$/.test(file))return owner;
   if (/^(?:\.lab\/(?:demo|traffic)\.xml|\.lab\/vidu-[0-9a-f]{8}\/(?:native|source\.mcp-workers-[0-9a-f]{10})\.xml|\.lab\/record-[a-zA-Z0-9]{6}\/Проект 6\.xml|examples\/test_vidu_browser(?:_fixed)?\.xml)$/.test(file))
     return owner;
 }

@@ -71,12 +71,12 @@ export function workerBridge(root,worker,thread,pid,lastId,runBlock,runNetwork) 
         if (typeof raw!=='string' || raw.length>1048576) throw Error();
         var msg=JSON.parse(raw);
         if (!msg || msg.format!==1 || msg.worker!==worker || msg.version!==rev+1 ||
-            !Array.isArray(msg.ops) || msg.ops.length>524) throw Error();
+            !Array.isArray(msg.ops) || msg.ops.length>572) throw Error();
         // Layout records have no operation or callback and cannot be applied.
         draftCount=0;
         if (Array.isArray(msg.changes)) {
           for (var k=0;k<msg.changes.length;k++) if (msg.changes[k].draft) draftCount++;
-          if (msg.changes.length>524 || msg.ops.length+draftCount !== msg.changes.length) throw Error();
+          if (msg.changes.length>572 || msg.ops.length+draftCount !== msg.changes.length) throw Error();
         }
         plan=msg.ops;
         rev=msg.version;

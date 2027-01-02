@@ -1,11 +1,16 @@
-// Layout-only native sections for the fixed 31.3.4 catalog. These never
+// Layout-only native sections from the reviewed installations. These never
 // acquire an executable body, even when reloading a plan from disk.
 import {readFileSync} from 'node:fs';
 
 const baseline=new Set(readFileSync(new URL('./catalog/native-31.3.4-524.txt',import.meta.url),'utf8').trim().split(/\r?\n/));
-export const canDraft=action=>baseline.has(action);
+const current=new Set(readFileSync(new URL('./catalog/native-31.5.0-572.txt',import.meta.url),'utf8').trim().split(/\r?\n/));
+if(current.size!==572 || baseline.size!==524 || [...baseline].some(id=>!current.has(id)))
+  throw Error('Проверьте списки ID для BAS 31.3.4 и 31.5.0.');
+export const maxWorkerChanges=current.size;
+export const canDraft=action=>current.has(action);
+export const draftCatalog=meta=>new Set(Array.isArray(meta.draftIds)?meta.draftIds.filter(canDraft):baseline);
 export const draftSchema={
-  count:baseline.size,executable:false,options:{color:['','1','2','3','4','5'],favorite:'boolean'},
+  executable:false,options:{color:['','1','2','3','4','5'],favorite:'boolean'},
   usage:'Для макета передайте draft:{} и comment. Только размещение, цвет и избранное. Без полей и выполнения. Для запуска выберите ready и добавьте отдельное действие без draft.'
 };
 

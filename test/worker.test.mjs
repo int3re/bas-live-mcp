@@ -5,11 +5,13 @@ import {mkdtemp,readFile,readdir,rmdir,unlink,writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os';
 import {basename,dirname,join,resolve} from 'node:path';
 import {runInNewContext} from 'node:vm';
+import {createHash} from 'node:crypto';
 import {runtimeHome,runtimeKey} from '../runtime-project.mjs';
 import {workerBridge} from '../worker-bridge.mjs';
 import {compileWorkerBlock,runWorkerBlock} from '../worker-forms.mjs';
 import {runNetworkBlock} from '../worker-network.mjs';
 import {prepareWorker,catalogSchema} from '../worker-project.mjs';
+import {installed} from '../worker-templates.mjs';
 import {examplesForCatalog,changedExample} from './worker-examples.mjs';
 import {workerStatus,workerRead,workerAction,workerBatch,exportWorker} from '../worker-store.mjs';
 import {parseWorkerXml,exportWorkerXml} from '../worker-xml.mjs';
@@ -89,13 +91,41 @@ function simulate(root,project,thread,serial) {
   return {ref,read,target,edit,boundary,logs,GLOBAL,requests,timers,results};
 }
 
-windowsTest('layout edits cover 524 exact catalog IDs, never become executable, and keep revisions isolated',async t=>{
+windowsTest('a legacy worker keeps its own 524 or 256 limit and rejects new draft IDs',async t=>{
+  for(const limit of [524,256]){
+    const {project,root,start}=await fixture(t);
+    const manifest=join(root,'project.json');
+    const meta=JSON.parse(await readFile(manifest,'utf8'));
+    const old=(await readFile(project,'utf8')).replaceAll('msg.ops.length>572','msg.ops.length>'+limit)
+      .replaceAll('msg.changes.length>572','msg.changes.length>'+limit);
+    delete meta.draftIds;
+    meta.maxChanges=limit;
+    meta.output=createHash('sha256').update(old).digest('hex');
+    await writeFile(project,old);
+    await writeFile(manifest,JSON.stringify(meta));
+    const schema=await catalogSchema({project});
+    assert.equal(schema.maxChanges,limit);
+    assert.equal(schema.drafts.count,524);
+    const a=start(1);
+    const target=a.target((await a.read()).revision);
+    const insert={mode:'before',id:100,draft:{},action:'log'};
+    await assert.rejects(workerAction({...target,...insert,action:'CurlPro_Version'}),/каталоге/);
+    await assert.rejects(workerBatch({...target,edits:Array(limit+1).fill(insert)}),new RegExp(String(limit)));
+    assert.equal((await a.read()).revision,target.revision);
+  }
+});
+
+windowsTest('layout edits cover the installed reviewed IDs, never execute and keep revisions isolated',async t=>{
   const {start,root,project}=await fixture(t);
   const a=start(1),b=start(2);
   const original=await b.read();
-  const ids=(await readFile(new URL('../catalog/native-31.3.4-524.txt',import.meta.url),'utf8')).trim().split(/\r?\n/);
   const schema=await catalogSchema({project});
-  assert.equal(schema.drafts.count,524);
+  const file=new URL('../catalog/native-31.5.0-572.txt',import.meta.url);
+  const available=new Set((await installed()).ids.all);
+  const ids=(await readFile(file,'utf8')).trim().split(/\r?\n/).filter(id=>available.has(id));
+  assert.ok(ids.length>=524);
+  assert.equal(schema.drafts.count,ids.length);
+  assert.equal(schema.maxChanges,572);
   assert.equal(schema.drafts.executable,false);
   const insertion={mode:'before',id:100,draft:{color:'1'}};
   const rev=(await a.read()).revision;
@@ -103,8 +133,8 @@ windowsTest('layout edits cover 524 exact catalog IDs, never become executable, 
     {action:'log',template:'p100'},{action:'log',body:[]},{action:'log',draft:{favorite:'yes'}}])
     await assert.rejects(workerAction({...a.target(rev),...insertion,...bad}));
   const inserted=await workerBatch({...a.target(rev),edits:ids.map(action=>({...insertion,action}))});
-  assert.equal(inserted.draftCount,524);
-  assert.equal(new Set(inserted.ids).size,524);
+  assert.equal(inserted.draftCount,ids.length);
+  assert.equal(new Set(inserted.ids).size,ids.length);
   const edit={mode:'update',id:inserted.ids[0]};
   await assert.rejects(workerAction({...a.target(inserted.revision),...edit,fields:{}}));
   await assert.rejects(workerAction({...a.target(inserted.revision),...edit,action:ids[1]}));
@@ -117,14 +147,14 @@ windowsTest('layout edits cover 524 exact catalog IDs, never become executable, 
   a.boundary(100);
   const read=await a.read(inserted.ids[0]);
   assert.equal(read.received,2);
-  assert.equal(read.draftCount,524);
+  assert.equal(read.draftCount,ids.length);
   assert.deepEqual(read.applied,[]);
   assert.equal(read.action.executable,false);
   assert.deepEqual(read.action.draft,{color:'1',favorite:true});
   assert.equal((await b.read()).revision,original.revision);
   await assert.rejects(b.read(inserted.ids[0]));
   const result=await exportWorker(a.target(changed.revision));
-  const rows=parseWorkerXml(await readFile(result.project,'utf8')).slice(0,524);
+  const rows=parseWorkerXml(await readFile(result.project,'utf8')).slice(0,ids.length);
   assert.deepEqual(rows.map(row=>row.action),ids);
   for(const [i,row] of rows.entries()) {
     assert.equal(row.code,'');
@@ -142,7 +172,7 @@ windowsTest('layout edits cover 524 exact catalog IDs, never become executable, 
   assert.deepEqual(first.metadata,{e:true,n:'New'});
   assert.equal(first.code,'');
   const reset=await workerAction({...a.target(changed.revision),id:edit.id,mode:'reset'});
-  assert.equal(reset.draftCount,523);
+  assert.equal(reset.draftCount,ids.length-1);
   await assert.rejects(a.read(edit.id));
 });
 
@@ -266,7 +296,7 @@ windowsTest('two independent plans insert, edit and export every nonterminal for
   assert.equal(await readFile(original,'utf8'),xml);
 });
 
-windowsTest('a plan of 524 changes is atomic at publication, checks revisions and isolates the other worker',async t=>{
+windowsTest('a plan of 572 changes is atomic at publication, checks revisions and isolates the other worker',async t=>{
   const {start}=await fixture(t);
   const one=start(1),two=start(2);
   const before=await one.read();
@@ -275,15 +305,15 @@ windowsTest('a plan of 524 changes is atomic at publication, checks revisions an
   const plus={mode:'before',id:100,action:'incvariable',fields:{SetVariableName:'SUM',IncVariableValue:1}};
   await assert.rejects(workerBatch({...original,edits:[set,{...plus,id:99999}]}),/№2/);
   assert.equal((await one.read()).revision,before.revision);
-  const result=await workerBatch({...original,edits:[set,...Array(523).fill(plus)]});
-  assert.equal(result.changes,524);
-  assert.equal(new Set(result.ids).size,524);
+  const result=await workerBatch({...original,edits:[set,...Array(571).fill(plus)]});
+  assert.equal(result.changes,572);
+  assert.equal(new Set(result.ids).size,572);
   assert.equal(result.version,1);
   await assert.rejects(workerBatch({...original,edits:[set]}),/Версия/);
-  await assert.rejects(workerAction({...one.target(result.revision),...plus}),/524/);
+  await assert.rejects(workerAction({...one.target(result.revision),...plus}),/572/);
   assert.equal(one.boundary(100),false);
   assert.equal(two.boundary(100),false);
-  assert.equal(one.GLOBAL.VAR_SUM,523);
+  assert.equal(one.GLOBAL.VAR_SUM,571);
   assert.equal(two.GLOBAL.VAR_SUM,undefined);
   const state=await one.read();
   assert.equal(state.received,1);

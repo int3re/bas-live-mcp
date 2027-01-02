@@ -22,6 +22,7 @@ import {recordDomStep} from './record-dom.mjs';
 import {readBrowser} from './browser-reader.mjs';
 import { prepareRuntime } from './runtime-project.mjs';
 import { prepareWorker,catalogSchema,context as workerContext } from './worker-project.mjs';
+import {maxWorkerChanges} from './worker-drafts.mjs';
 import { monitorDom,stopDom } from './worker-dom.mjs';
 import { workerStatus,workerRead,workerAction,workerBatch,exportWorker,workerPattern } from './worker-store.mjs';
 import { catalog } from './catalog.mjs';
@@ -351,7 +352,7 @@ const workerEdit={draft:z.strictObject({color:z.enum(['','1','2','3','4','5']).o
 register('bas_worker_action','Send a typed native edit to one exact running worker of a prepared BAS Run or local compiled project without restarting. Use bas_worker_schema and bas_worker_read first. before/after insert around id, update changes named fields in place, reset removes a local change. Changes can execute on subsequent visits. Queued and received do not mean applied. Check bas_worker_status, never resubmit on timeout.',
   {...workerBound,...workerEdit,waitMs:timeout},{...modify,openWorldHint:true},(_,p,signal)=>workerAction(p,signal));
 register('bas_worker_batch','Validate native edits in order and queue one revision for one exact running worker. Use bas_worker_read and bas_worker_schema for supported actions and maxChanges. If any edit fails validation none are queued. Execution occurs at each anchor on subsequent visits. Check status and results separately.',
-  {...workerBound,edits:z.array(z.strictObject(workerEdit)).min(1).max(524)},
+  {...workerBound,edits:z.array(z.strictObject(workerEdit)).min(1).max(maxWorkerChanges)},
   {...modify,openWorldHint:true},(_,p)=>workerBatch(p));
 register('bas_worker_export','Export the desired native block tree of one worker, including queued edits, to a separate clean BAS XML with no worker bridge. Does not modify the source or restart the app. Works after execution.',
   workerBound,{...modify,destructiveHint:false},(_,p)=>exportWorker(p));

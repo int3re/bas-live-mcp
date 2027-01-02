@@ -21,11 +21,23 @@ const sourcePath=folder=>join(folder,'demo.xml');
 const resultName=(folder,pid,thread)=>join(folder,'result-'+pid+'-'+thread+'.json');
 const demoName=folder=>'McpLab'+basename(folder).slice(4);
 const digest=data=>createHash('sha256').update(data).digest('hex');
-const launcherHash='518d700b6d0ed631a81c49e04f424cfd3045b3321d9872741d0194a5f190c481';
+const launcherHashes=new Map([
+  ['31.3.4','518d700b6d0ed631a81c49e04f424cfd3045b3321d9872741d0194a5f190c481'],
+  ['31.5.0','9e1f2d00c2c86e75998b4963d5e12c04d67cfbd2bcc6c6fb5adae80fd0c9dd99']
+]);
+function expectedLauncher(xml){
+  const versions=[...xml.toString('utf8').matchAll(/<EngineVersion>([\d.]+)<\/EngineVersion>/g)];
+  assert.equal(versions.length,1);
+  const hash=launcherHashes.get(versions[0][1]);
+  assert.ok(hash,'No reviewed demo launcher for this BAS version.');
+  return hash;
+}
 
 export async function localPackage(folder,build) {
   const root=await runtime();
-  assert.equal(basename(root),'31.3.4','Use BAS 31.3.4 or build manually in Studio.');
+  const bytes=await readFile(build);
+  const launcherHash=expectedLauncher(bytes);
+  assert.equal(launcherHashes.get(basename(root)),launcherHash,'The launcher and project BAS versions must match.');
   const name=demoName(folder),dist=join(folder,name);
   const source=join(root,'RemoteExecuteScript');
   const original=join(source,'RemoteExecuteScript.exe');
@@ -47,7 +59,6 @@ export async function localPackage(folder,build) {
   const data=join(dist,'data');
   await mkdir(data);
   await writeFile(join(data,'remote_settings.ini'),'KeepVersionNumber=5\r\n',{flag:'wx'});
-  const bytes=await readFile(build);
   await writeFile(join(data,'project.xml'),bytes,{flag:'wx'});
   assert.equal(digest(await readFile(entry)),launcherHash);
   await markDemo(folder,'packed');
@@ -57,19 +68,20 @@ export async function localPackage(folder,build) {
   console.log('Project SHA-256',digest(bytes));
 }
 
-async function startDemo(name) {
+export async function startDemo(name) {
   assert.match(name,/^exe-[0-9a-f]{8}$/);
   const root=await realpath(lab),folder=join(root,name);
   const dist=join(folder,demoName(folder)),exe=join(dist,demoName(folder)+'.exe');
   for (const path of [folder,dist,exe,join(folder,'build.xml'),join(dist,'data','project.xml')])
     assert.equal((await realpath(path)).toLowerCase(),path.toLowerCase(),'Unexpected demo link');
-  assert.equal(digest(await readFile(exe)),launcherHash,'Unexpected demo launcher');
+  assert.equal(digest(await readFile(exe)),expectedLauncher(await readFile(join(folder,'build.xml'))),'Unexpected demo launcher');
   assert.ok((await readFile(join(folder,'build.xml'))).equals(await readFile(join(dist,'data','project.xml'))),
     'Unexpected demo project');
   await markDemo(folder,'started');
   const app=await launchBackground('demo',{cwd:dist});
   app.unref();
   console.log('Background demo PID',app.pid);
+  return app.pid;
 }
 
 function localActions(thread,pid) {
@@ -456,7 +468,7 @@ async function verify(path,io=false) {
   const pack=await lstat(dist).catch(e=>{if(e.code!=='ENOENT') throw e;});
   if (pack) {
     assert.ok(pack.isDirectory());
-    assert.equal(digest(await readFile(join(dist,demoName(folder)+'.exe'))),launcherHash);
+    assert.equal(digest(await readFile(join(dist,demoName(folder)+'.exe'))),expectedLauncher(copy));
     assert.deepEqual(await readFile(join(dist,'data','project.xml')),copy);
     await checkDemoEngine(dist,copy);
   }

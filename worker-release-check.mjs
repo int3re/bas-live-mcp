@@ -245,10 +245,22 @@ async function edit(call,project,w,withSql,stress,withFtp,site,mail) {
 // Test plan transport and XML round trips for every available form. The
 // before-101 boundary has already passed in this one-shot demo. These example
 // edits must never run. Use the subsequent real call to confirm delivery.
+async function layoutIds(call,project,schema) {
+  const ids=[];
+  let offset=0;
+  do {
+    const page=await call('bas_worker_schema',{project,view:'catalog',offset,limit:100});
+    ids.push(...page.rows.filter(r=>r.canDraft).map(r=>r.id));
+    offset=page.nextOffset;
+  } while(offset!=null);
+  assert.equal(ids.length,schema.drafts.count);
+  assert.equal(new Set(ids).size,ids.length);
+  assert.ok(ids.length>=524 && ids.length<=schema.maxChanges);
+  return ids;
+}
 // Exercise a full-size, non-executing layout independently from the typed plan.
 async function layoutPlan(call,project,w) {
-  const ids=(await readFile(new URL('./catalog/native-31.3.4-524.txt',import.meta.url),'utf8')).trim().split(/\r?\n/);
-  assert.equal(new Set(ids).size,524);
+  const ids=await layoutIds(call,project,await call('bas_worker_schema',{project}));
   const t=w.thread,bound={project,worker:w.worker};
   const added=await call('bas_worker_batch',{...bound,revision:w.revision,
     edits:ids.map(action=>({action,mode:'before',id:100,draft:{}}))});
@@ -256,7 +268,7 @@ async function layoutPlan(call,project,w) {
   const updated=await call('bas_worker_batch',{...bound,revision:added.revision,
     edits:added.ids.map((id,i)=>({mode:'update',id,draft,comment:'Layout '+t+' '+i}))});
   assert.deepEqual(updated.ids,added.ids);
-  assert.equal(updated.draftCount,524);
+  assert.equal(updated.draftCount,ids.length);
   console.log('Full layout',w.pid,t,added.ids.length,'inserted and updated');
   return async()=>{
     const end=Date.now()+60000;
@@ -268,10 +280,10 @@ async function layoutPlan(call,project,w) {
       if(!state.pending) break;
     } while(state.active && Date.now()<end);
     assert.equal(state.pending,false);
-    assert.equal(state.draftCount,524);
+    assert.equal(state.draftCount,ids.length);
     assert.deepEqual(state.applied,[]);
     const output=await call('bas_worker_export',{...bound,revision:updated.revision});
-    assert.equal(output.draftCount,524);
+    assert.equal(output.draftCount,ids.length);
     const rows=parseWorkerXml(await readFile(output.project,'utf8')).filter(row=>added.ids.includes(row.id));
     assert.deepEqual(rows.map(row=>row.action),ids);
     assert.deepEqual(rows.map(row=>row.id),added.ids);
@@ -283,7 +295,7 @@ async function layoutPlan(call,project,w) {
       assert.equal(row.code,'');
       assert.deepEqual(row.dat.d,[]);
     }
-    console.log('Verified 524 non-executable layout entries in',basename(output.project));
+    console.log('Verified',ids.length,'non-executable layout entries in',basename(output.project));
     return output.project;
   };
 }
@@ -297,10 +309,9 @@ async function catalogPlan(call,project,w) {
   const items=examples.filter(x=>ordinary.includes(x.action));
   assert.deepEqual(new Set(items.map(x=>x.action)),new Set(ordinary));
   const t=w.thread,bound={project,worker:w.worker};
-  const baseline=(await readFile(new URL('./catalog/native-31.3.4-524.txt',import.meta.url),'utf8')).trim().split(/\r?\n/);
+  const baseline=await layoutIds(call,project,schema);
   const supported=new Set([...schema.actions,...schema.bodyOnly]);
   const drafts=baseline.filter(action=>!supported.has(action));
-  assert.equal(schema.drafts.count,524);
   const inserted=await call('bas_worker_batch',{...bound,revision:w.revision,
     edits:[...items.map(x=>({...x,mode:'before',id:101})),
       ...drafts.map(action=>({action,mode:'before',id:101,draft:{},comment:'Pending'}))]});

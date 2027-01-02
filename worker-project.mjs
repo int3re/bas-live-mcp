@@ -3,7 +3,7 @@ import {readFile,mkdir,writeFile,lstat,realpath} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {xmlFile,instrument,runtimeHome} from './runtime-project.mjs';
 import {workerBridge} from './worker-bridge.mjs';
-import {canDraft,draftSchema,readDraft} from './worker-drafts.mjs';
+import {canDraft as knownDraft,draftCatalog,draftSchema,readDraft,maxWorkerChanges} from './worker-drafts.mjs';
 import {workerInventory} from './worker-inventory.mjs';
 import {bodyActionsFor,loopExits} from './worker-controls.mjs';
 import {jumpFields} from './worker-jumps.mjs';
@@ -51,6 +51,8 @@ export async function catalogSchema({project,action,template,view='summary',quer
     {templates:defaults,forms:[...new Set([...names,...defaults.map(f=>f.action)])]};
   const available=meta.forms;
   const all=[...new Set([...ids.all,...available])];
+  const layouts=project?draftCatalog(meta):new Set(all.filter(knownDraft));
+  const canDraft=id=>layouts.has(id);
   const ready=new Set(available),registered=new Set(ids.available);
   const optionalIds=new Set([...optional,...auto.filter(t=>t.requiresModule)].map(t=>t.action));
   const parents=new Map([...Object.keys(loopExits),...Object.keys(jumpFields)].map(id=>[id,
@@ -83,8 +85,8 @@ export async function catalogSchema({project,action,template,view='summary',quer
     if (template) throw Error('Укажите action для выбора шаблона.');
     const groups={libraryRequired:[],moduleRequired:[],projectRequired:[],bodyOnly:[],unavailable:[]};
     for (const id of all) if (!ready.has(id)) groups[status(id)].push(id);
-    return {drafts:draftSchema,count:available.length,actions:available,catalogCount:all.length,...groups,moduleForms,
-      maxChanges:project?meta.maxChanges:524,domSource:project && meta.dom?'cdp':'native',
+    return {drafts:{...draftSchema,count:all.filter(canDraft).length},count:available.length,actions:available,catalogCount:all.length,...groups,moduleForms,
+      maxChanges:project?meta.maxChanges:maxWorkerChanges,domSource:project && meta.dom?'cdp':'native',
       next:'Для поиска укажите view=catalog. Проверяйте action с project. Действия bodyOnly добавляйте через body цикла. Для projectRequired нужна совместимая функция или учебная таблица проекта. Для libraryRequired нужен образец в самом проекте или библиотеке. В moduleForms перечислены встроенные формы для дополнительных модулей.'};
   }
   const id=resolveNativeName(action,all);
@@ -207,7 +209,8 @@ export async function prepareWorker(project,library,preview=false,localMail=fals
   await mkdir(runtimeHome,{recursive:true});
   await mkdir(root);
   const meta={format:2,source:path,input:sha(text),output:sha(output),editable,forms:supported,templates,
-    lastMainId:lastId,dom:domSource==='cdp' && templates.some(t=>t.dom),maxChanges:524};
+    lastMainId:lastId,dom:domSource==='cdp' && templates.some(t=>t.dom),maxChanges:maxWorkerChanges,
+    draftIds:ids.all.filter(knownDraft)};
   await writeFile(join(root,'project.json'),JSON.stringify(meta),{flag:'wx'});
   await writeFile(prepared,output,{flag:'wx'});
   return {project:posix(prepared),original:posix(path),mode:'runtime',blocks:rows.length,domBlocks,domSource,
@@ -229,9 +232,9 @@ export async function context(project,withSource=true) {
   if (![1,2].includes(meta.format) || meta.output!==sha(text) || !text.includes(JSON.stringify(posix(root)+'/')) ||
       (meta.format===2 && !text.includes('/*BAS_MCP_FORMS:'+sha(JSON.stringify(meta.templates))+'*/')))
     throw Error('Подготовленный XML изменился. Укажите неизменённую копию от bas_worker_prepare.');
-  // Prepared builds embed their own reader. An older reader rejects plans
-  // larger than 256 even when a later server is controlling that project.
-  meta.maxChanges=meta.maxChanges===524 && text.includes('msg.ops.length>524') ? 524 : 256;
+  // Previously prepared XML keeps its embedded reader's original limits.
+  meta.maxChanges=meta.maxChanges===maxWorkerChanges && text.includes('msg.ops.length>'+maxWorkerChanges) ? maxWorkerChanges :
+    meta.maxChanges===524 && text.includes('msg.ops.length>524') ? 524 : 256;
   // Early development builds included an async launch that could repeat
   // Main. Retire this variant after checking the original embedded hash.
   if (meta.forms.includes('asyncfunction_call') && !(meta.format===2 &&
@@ -241,7 +244,7 @@ export async function context(project,withSource=true) {
     meta.templates=meta.templates.filter(f=>f.action!=='asyncfunction_call');
     meta.editable=meta.editable.filter(id=>!retired.has(id));
   }
-  const ctx={root,project:posix(path),meta};
+  const ctx={root,project:posix(path),meta,layouts:draftCatalog(meta)};
   if (!withSource) return ctx;
   const source=await xmlFile(meta.source);
   if (sha(source.text)!==meta.input) throw Error('Исходный XML изменился после подготовки. Для этой сборки нужна исходная версия XML.');

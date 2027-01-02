@@ -6,7 +6,7 @@ import {context,getTemplate,compile,visible,workerSchema,features} from './worke
 import {resolveNativeName} from './native-aliases.mjs';
 import {compileTemplate,projectCalls} from './worker-templates.mjs';
 import {exportWorkerXml,parseWorkerXml} from './worker-xml.mjs';
-import {nativeDraft} from './worker-drafts.mjs';
+import {nativeDraft,maxWorkerChanges} from './worker-drafts.mjs';
 import {checkEndPlacement} from './worker-endforms.mjs';
 
 export const workerPattern=/^[1-9]\d{0,9}-\d{1,10}-\d{13}-\d{1,10}$/;
@@ -132,6 +132,7 @@ async function snapshot(ctx,worker,revision) {
       if ((update && !base.draft) || c.template || c.body || c.fields!==undefined || typeof c.comment!=='string' || c.comment.length>512)
         throw Error('Неверные данные макета.');
       const {id,action,anchor,mode,comment,version}=c;
+      if(!ctx.layouts.has(action))throw Error('Макет отсутствует в каталоге этой сборки.');
       return {id,action,anchor,mode,comment,version,...nativeDraft(action,c.draft)};
     }
     // Rebuild from typed controls. Never import source or callbacks from disk.
@@ -212,6 +213,7 @@ function editPlan(ctx,changes,p,n) {
   if (layout) {
     if (p.fields!==undefined || p.body || p.template) throw Error('Макет BAS не принимает параметры выполнения.');
     const action=p.action ?? (update?old.action:undefined);
+    if(!ctx.layouts.has(action))throw Error('Макет отсутствует в каталоге этой сборки.');
     if (update && action!==old.action) throw Error('Для update нужно сохранить тип блока.');
     change={action,version:n,comment:p.comment ?? (update?old.comment:''),
       ...nativeDraft(action,{...layout,...p.draft})};
@@ -276,7 +278,8 @@ async function commit(p,edits) {
   const {state,changes}=await snapshot(ctx,p.worker,p.revision);
   if (!p.revision || !state.active) throw Error('Выполнение потока завершено. Выберите новый worker.');
   const n=state.queued+1;
-  if (!Array.isArray(edits) || !edits.length || edits.length>524) throw Error('Нужно от 1 до 524 правок.');
+  if (!Array.isArray(edits) || !edits.length || edits.length>maxWorkerChanges)
+    throw Error('Нужно от 1 до '+maxWorkerChanges+' правок.');
   const ids=edits.map((edit,i)=>{
     try {
       if (edit.mode==='reset' && (edit.action || edit.fields || edit.body || edit.template || edit.draft || edit.comment!==undefined))

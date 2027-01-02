@@ -87,9 +87,10 @@ try {
     console.log('Каталог потоков —',ids.size,'уникальных действий. Встроенных форм для дополнительных модулей —',coverage.moduleForms.length);
     const baseline=new Set((await readFile(new URL('./catalog/native-31.3.4-524.txt',import.meta.url),'utf8')).trim().split(/\r?\n/));
     if (baseline.size!==524) throw Error('Изменился исходный список BAS 31.3.4.');
-    if(coverage.drafts?.count!==baseline.size || coverage.drafts.executable!==false ||
-       [...ids].some(id=>draftIds.has(id)!==baseline.has(id))) throw Error('Проверьте доступность и тип макетов.');
-    console.log('Макеты без исполняемого кода —',draftIds.size,'из',baseline.size);
+    const current=new Set((await readFile(new URL('./catalog/native-31.5.0-572.txt',import.meta.url),'utf8')).trim().split(/\r?\n/));
+    if(current.size!==572 || coverage.drafts?.count!==draftIds.size || coverage.drafts.executable!==false ||
+       [...ids].some(id=>draftIds.has(id)!==current.has(id))) throw Error('Проверьте доступность и тип макетов.');
+    console.log('Макеты без исполняемого кода —',draftIds.size,'из',ids.size);
     const matching=group=>group.filter(id=>baseline.has(id)).length;
     const covered=[...coverage.actions,...coverage.moduleForms,...coverage.projectRequired,...coverage.bodyOnly];
     if (new Set(covered).size!==covered.length) throw Error('Повторяющийся тип действия в отчёте.');
